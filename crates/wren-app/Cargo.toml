@@ -1,0 +1,16 @@
+[package]
+name = "wren-app"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+wren-core = { path = "../wren-core" }
+wren-formatter = { path = "../wren-formatter" }
+wren-audio = { path = "../wren-audio" }
+wren-input = { path = "../wren-input" }
+wren-uia = { path = "../wren-uia" }
+wren-workspace = { path = "../wren-workspace" }
+wren-inference = { path = "../wren-inference" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

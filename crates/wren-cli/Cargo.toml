@@ -1,0 +1,10 @@
+[package]
+name = "wren-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "wren"
+path = "src/main.rs"
+
+# This adapter deliberately has no runtime dependencies until implemented.

@@ -1,0 +1,9 @@
+dist/
+ui/dist/
+target/
+node_modules/
+.test-output/
+*.bak
+*.exe
+*.pdb
+*.tmp

@@ -1,0 +1,10 @@
+[package]
+name = "wren-input"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+wren-core = { path = "../wren-core" }
+serde.workspace = true
+windows.workspace = true
+thiserror.workspace = true
