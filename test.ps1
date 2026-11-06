@@ -65,3 +65,5 @@ $badStorage = Join-Path $run 'storage-is-a-file'
 if ($LASTEXITCODE -ne 1) { throw 'CLI storage failure must return exit 1.' }
 Write-Host 'PASS packaged CLI reports storage failure without an unhandled exception'
 Write-Host "All regression checks passed. Artifacts: $run"
+# CI shells inspect LASTEXITCODE after this script; the last CLI test intentionally returned 1.
+exit 0
