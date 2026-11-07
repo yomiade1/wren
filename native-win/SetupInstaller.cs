@@ -422,6 +422,7 @@ namespace WrenSetup
     public sealed class SetupWizardForm : Form
     {
         private readonly TextBox _dirBox;
+        private readonly Button _browseButton;
         private readonly CheckBox _chkDesktop;
         private readonly CheckBox _chkLaunch;
         private readonly Button _btnInstall;
@@ -430,7 +431,7 @@ namespace WrenSetup
         public SetupWizardForm(string defaultInstallDir)
         {
             Text = "Install Wren 1.7.5 for Windows";
-            Size = new Size(560, 400);
+            Size = new Size(560, 430);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -466,8 +467,36 @@ namespace WrenSetup
             {
                 Text = defaultInstallDir,
                 Location = new Point(30, 136),
-                Width = 480,
+                Width = 370,
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Regular)
+            };
+
+            _browseButton = new Button
+            {
+                Text = "Browse...",
+                Location = new Point(410, 133),
+                Size = new Size(100, 30)
+            };
+            _browseButton.Click += (sender, e) =>
+            {
+                using (var picker = new FolderBrowserDialog
+                {
+                    Description = "Choose a dedicated Wren installation folder (empty or an existing Wren installation).",
+                    ShowNewFolderButton = true,
+                    SelectedPath = Directory.Exists(_dirBox.Text.Trim())
+                        ? _dirBox.Text.Trim()
+                        : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+                })
+                {
+                    if (picker.ShowDialog(this) == DialogResult.OK) _dirBox.Text = picker.SelectedPath;
+                }
+            };
+            var folderHint = new Label
+            {
+                Text = "Choose an empty folder or an existing Wren installation.",
+                Location = new Point(30, 168),
+                AutoSize = true,
+                ForeColor = Color.FromArgb(110, 106, 99)
             };
 
             _chkDesktop = new CheckBox
@@ -475,7 +504,7 @@ namespace WrenSetup
                 Text = "Create a Desktop shortcut for Wren",
                 Checked = true,
                 AutoSize = true,
-                Location = new Point(30, 182)
+                Location = new Point(30, 205)
             };
 
             _chkLaunch = new CheckBox
@@ -483,7 +512,7 @@ namespace WrenSetup
                 Text = "Launch Wren immediately after installation",
                 Checked = true,
                 AutoSize = true,
-                Location = new Point(30, 214)
+                Location = new Point(30, 237)
             };
 
             var infoLabel = new Label
@@ -491,7 +520,7 @@ namespace WrenSetup
                 Text = "Also installs the 'wren' CLI utility, and adds 'Transcribe with Wren' for WAV files.\r\nClose Wren before installing or uninstalling.",
                 ForeColor = Color.FromArgb(110, 106, 99),
                 AutoSize = true,
-                Location = new Point(30, 252)
+                Location = new Point(30, 275)
             };
 
             _statusLabel = new Label
@@ -499,7 +528,7 @@ namespace WrenSetup
                 Text = "",
                 ForeColor = Color.FromArgb(30, 142, 90),
                 AutoSize = true,
-                Location = new Point(30, 315)
+                Location = new Point(30, 345)
             };
 
             _btnInstall = new Button
@@ -510,7 +539,7 @@ namespace WrenSetup
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 10f, FontStyle.Bold),
                 Size = new Size(150, 38),
-                Location = new Point(360, 305),
+                Location = new Point(360, 335),
                 Cursor = Cursors.Hand
             };
             _btnInstall.FlatAppearance.BorderSize = 0;
@@ -520,6 +549,8 @@ namespace WrenSetup
             Controls.Add(subtitle);
             Controls.Add(dirLabel);
             Controls.Add(_dirBox);
+            Controls.Add(_browseButton);
+            Controls.Add(folderHint);
             Controls.Add(_chkDesktop);
             Controls.Add(_chkLaunch);
             Controls.Add(infoLabel);
@@ -529,13 +560,21 @@ namespace WrenSetup
 
         private void OnInstallClicked(object sender, EventArgs e)
         {
+            string installDir = _dirBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(installDir))
+            {
+                MessageBox.Show(this, "Choose an installation folder using Browse or enter its path.", "Wren Setup", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _dirBox.Focus();
+                return;
+            }
             _btnInstall.Enabled = false;
+            _dirBox.Enabled = _browseButton.Enabled = _chkDesktop.Enabled = _chkLaunch.Enabled = false;
             _statusLabel.Text = "Installing Wren 1.7.5...";
-            Application.DoEvents();
+            _statusLabel.Refresh();
 
             try
             {
-                SetupProgram.PerformInstall(_dirBox.Text.Trim(), _chkDesktop.Checked, _chkLaunch.Checked);
+                SetupProgram.PerformInstall(installDir, _chkDesktop.Checked, _chkLaunch.Checked);
                 _statusLabel.Text = "Installation complete!";
                 Close();
             }
@@ -543,6 +582,7 @@ namespace WrenSetup
             {
                 MessageBox.Show("Installation failed: " + ex.Message, "Wren Setup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 _btnInstall.Enabled = true;
+                _dirBox.Enabled = _browseButton.Enabled = _chkDesktop.Enabled = _chkLaunch.Enabled = true;
             }
         }
     }

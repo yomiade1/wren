@@ -67,6 +67,8 @@ Microphone PCM is bounded to ten minutes. The session timer defaults to 180 seco
 
 ## Installation and removal
 
+In the setup wizard, keep the default installation folder, type another path, or click **Browse...** to choose or create a dedicated folder. The selected folder is used for the application, CLI, shortcuts, and uninstall registration.
+
 ```powershell
 .\Wren-Setup-1.7.5.exe --silent --no-launch --dir C:\Apps\Wren
 .\Wren-Setup-1.7.5.exe --silent --uninstall --dir C:\Apps\Wren
