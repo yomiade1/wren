@@ -1,0 +1,184 @@
+<title>Wren Review and Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column with a sticky section index; findings as dense tables keyed by ID. */
+:root{
+  --bg:#f6f3f5; --surface:#ffffff; --line:#e1d9df; --fg:#1d1720; --fg-2:#574d5c; --fg-3:#746a79;
+  --accent:#a3184c; --hi:#b3261e; --hi-bg:#fdeceb; --med:#8f5200; --med-bg:#fdf1dc; --low:#4c5a6b; --low-bg:#e9eef3; --ok:#0c7a53; --ok-bg:#e3f5ee;
+  --f-ui:"Geist","Segoe UI",system-ui,sans-serif; --f-display:"DM Serif Display",Georgia,serif; --f-mono:"Geist Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#110e13; --surface:#1c181f; --line:#302933; --fg:#f4f0f5; --fg-2:#bdb3c1; --fg-3:#978d9c;
+  --accent:#ff8fb4; --hi:#ff8f86; --hi-bg:#3a1917; --med:#ffc978; --med-bg:#33260f; --low:#b4c2d2; --low-bg:#1f2731; --ok:#4fd6a4; --ok-bg:#13312a; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#110e13; --surface:#1c181f; --line:#302933; --fg:#f4f0f5; --fg-2:#bdb3c1; --fg-3:#978d9c;
+  --accent:#ff8fb4; --hi:#ff8f86; --hi-bg:#3a1917; --med:#ffc978; --med-bg:#33260f; --low:#b4c2d2; --low-bg:#1f2731; --ok:#4fd6a4; --ok-bg:#13312a; color-scheme:dark }
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 var(--f-ui);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 64px}
+.wrap{max-width:1040px;margin:0 auto;display:grid;grid-template-columns:190px minmax(0,1fr);gap:40px}
+nav.toc{position:sticky;top:calc(16px + env(safe-area-inset-top,0px));align-self:start;display:flex;flex-direction:column;gap:6px;font-size:13.5px}
+nav.toc a{color:var(--fg-2);text-decoration:none}
+nav.toc a:hover{color:var(--accent)}
+nav.toc b{font:400 20px var(--f-display);margin-bottom:6px}
+main{min-width:0;display:flex;flex-direction:column;gap:18px}
+h1{font:400 38px/1.1 var(--f-display);margin:0;text-wrap:balance}
+h2{font:400 26px/1.2 var(--f-display);margin:26px 0 0;scroll-margin-top:20px}
+h3{font-size:15px;font-weight:600;margin:10px 0 0}
+p,ul,ol{margin:0;max-width:72ch}
+ul,ol{padding-left:20px;display:flex;flex-direction:column;gap:5px}
+.lede{color:var(--fg-2);font-size:16px}
+code{font:13px var(--f-mono);background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:680px;font-size:13.5px;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+th{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--fg-3);font-weight:600}
+tr:last-child td{border-bottom:0}
+td:first-child{white-space:nowrap;font:500 12.5px var(--f-mono);color:var(--fg-3)}
+.s{display:inline-block;font-size:11.5px;font-weight:600;border-radius:99px;padding:1px 8px;white-space:nowrap}
+.s.h{background:var(--hi-bg);color:var(--hi)} .s.m{background:var(--med-bg);color:var(--med)} .s.l{background:var(--low-bg);color:var(--low)} .s.o{background:var(--ok-bg);color:var(--ok)}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.kpis div{background:var(--surface);padding:12px 14px}
+.kpis b{display:block;font:400 28px/1.1 var(--f-display)}
+.kpis span{font-size:12.5px;color:var(--fg-2)}
+.ph{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 18px;padding:14px 0;border-top:1px solid var(--line)}
+.ph>b{font:400 19px var(--f-display)}
+.ph small{display:block;color:var(--fg-3);font:500 12px var(--f-ui)}
+.muted{color:var(--fg-2)}
+@media (max-width:820px){.wrap{grid-template-columns:minmax(0,1fr);gap:16px}nav.toc{position:static;flex-direction:row;flex-wrap:wrap;gap:4px 14px}nav.toc b{width:100%}.ph{grid-template-columns:minmax(0,1fr)}h1{font-size:30px}}
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="Sections"><b>Wren</b>
+  <a href="#verdict">Verdict</a><a href="#runtime">Reliability bugs</a><a href="#security">Security and privacy</a><a href="#installer">Installer and CLI</a><a href="#formatter">Formatter</a><a href="#ux">UI and UX</a><a href="#gaps">Feature gaps</a><a href="#direction">Direction</a><a href="#plan">Plan</a><a href="#regress">No-regression gates</a><a href="#decide">Decisions needed</a>
+</nav>
+<main>
+<h1>Wren for Windows: code review and upgrade plan</h1>
+<p class="lede">Scope: the shipped C# runtime in <code>native-win/</code> (about 5,700 lines), its tests and build scripts, with a lighter pass over the unshipped <code>crates/</code>, <code>ui/</code> and <code>marketing/</code> prototypes. Reviewed 28 November 2026 at commit <code>0a8c50a</code>.</p>
+<div class="box"><p><b>How to read this.</b> This is a static review. The container is Linux, so nothing was compiled or run; every finding comes from reading the code, and the ones that depend on Windows behaviour I could not observe are marked <span class="s l">unverified</span>. Line numbers refer to the current files.</p></div>
+
+<h2 id="verdict">Verdict</h2>
+<p>The storage, IPC and installer layers are careful: atomic writes, bounded inputs, current-user pipe ACLs, rollback. The dictation path and the interface are where the product falls short of “reliable” and “premium”. No critical security hole was found. The main risks are a shortcut that can stop working, text that fails to insert in common situations, and a UI that shows invented status and data.</p>
+<div class="kpis"><div><b>0</b><span>critical</span></div><div><b>21</b><span>high</span></div><div><b>25</b><span>medium</span></div><div><b>20+</b><span>low, grouped into 4 rows</span></div><div><b>13 → 7</b><span>pages in the proposed UI</span></div></div>
+<p><b>Recommendation: a new UI direction on a new UI framework, with the existing core kept.</b> The current screens are hand-positioned WinForms at fixed pixel sizes. That approach cannot deliver resizing, DPI scaling, screen-reader support or theming without rewriting every page anyway, so the rewrite should land on WPF, which ships in the same .NET Framework the build already targets. The prototype shows the proposed result.</p>
+
+<h2 id="runtime">Reliability and correctness</h2>
+<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>What the user sees</th><th>Fix</th></tr></thead><tbody>
+<tr><td>R1</td><td><span class="s h">High</span></td><td>The keyboard hook runs on the UI thread, which also does slow work: building a speech recogniser on every start (<code>Program.cs:344</code>), UI Automation calls, file saves. Windows silently removes a low-level hook whose thread is too slow. The hook’s install result is never checked (<code>:253</code>). <span class="s l">unverified</span></td><td>The shortcut stops working until Wren is restarted, with no message.</td><td>Dedicated hook thread with its own message loop; check and report install failure; watchdog that re-installs.</td></tr>
+<tr><td>R2</td><td><span class="s h">High</span></td><td>The trigger key is observed but not swallowed (<code>Program.cs:312</code>). Right Alt is AltGr on many layouts and focuses menu bars on release; Right Win opens Start; Caps Lock toggles caps.</td><td>Dictation starts while typing <code>@</code> or <code>€</code>; focus jumps to a menu, then the paste is refused as “focus changed”.</td><td>Swallow the configured key while it is the shortcut; default to Right Ctrl; warn on Right Alt.</td></tr>
+<tr><td>R3</td><td><span class="s h">High</span></td><td>Settings offers <code>F23</code>, the hook compares against <code>"F23 (Copilot)"</code> (<code>Program.cs:322</code>, <code>Settings…cs:711</code>).</td><td>Choosing F23 silently keeps Right Alt.</td><td>One enum for keys, used by both sides; test.</td></tr>
+<tr><td>R4</td><td><span class="s h">High</span></td><td>Embedded fonts are loaded with <code>AddMemoryFont</code> and the memory is freed immediately (<code>CoreModels.cs:80-88</code>). GDI+ requires it to stay allocated. Standard controls also cannot use memory fonts with GDI text rendering.</td><td>Intermittent garbled text or crashes; Geist and DM Serif mostly not shown at all.</td><td>Keep the buffer alive and also register with <code>AddFontMemResourceEx</code>; in WPF, load fonts from resources.</td></tr>
+<tr><td>R5</td><td><span class="s h">High</span></td><td>Before pasting, every clipboard format is copied; any unreadable format aborts the insertion (<code>NativeServices.cs:315-318</code>). <span class="s l">unverified</span></td><td>After copying from Excel or similar, dictation fails with <code>CLIPBOARD_UNAVAILABLE</code>.</td><td>Skip formats that cannot be read, or fall back to typing the text with <code>SendInput</code>.</td></tr>
+<tr><td>R6</td><td><span class="s h">High</span></td><td>Paste sends Ctrl+V with the legacy <code>keybd_event</code> and does not wait for the user’s own modifiers to be released (<code>NativeServices.cs:344-357</code>). A locked session is ended by pressing the trigger.</td><td>With Right Alt still down, the app receives Ctrl+Alt+V (Paste Special in Office).</td><td><code>SendInput</code>; wait for modifiers up; release them synthetically if needed.</td></tr>
+<tr><td>R7</td><td><span class="s h">High</span></td><td>“Paste” from the tray flyout captures the foreground window after the flyout itself took focus (<code>Program.cs:157-161</code>).</td><td>Paste from history goes nowhere or fails verification.</td><td>Track the last non-Wren foreground window and target that.</td></tr>
+<tr><td>R8</td><td><span class="s h">High</span></td><td>Add buttons re-render a page without clearing it (<code>Settings…cs:402, 553, 580, 627, 665, 1004</code>). New controls are added behind the old ones.</td><td>Adding a term, replacement or snippet appears to do nothing until you change page.</td><td>Disappears with the rewrite; interim fix is to call <code>RenderActivePage()</code>.</td></tr>
+<tr><td>R9</td><td><span class="s h">High</span></td><td><code>Controls.Clear()</code> never disposes (<code>Settings…cs:112, 255</code>), fonts are created per control and never freed, and History builds five controls per record with no paging (<code>:1016</code>).</td><td>Handle and memory growth in a long-running tray app; History page hangs or crashes with a large history.</td><td>Virtualised list; dispose; shared font cache.</td></tr>
+<tr><td>R10</td><td><span class="s h">High</span></td><td>Errors on the dictation path are modal message boxes with internal codes (<code>Program.cs:25, 380</code>). A stray tap produces “NO_SPEECH”. Each box takes focus from the target app.</td><td>Interruptions; the next paste then fails because focus moved.</td><td>Report in the indicator, without activation, with a next step.</td></tr>
+<tr><td>R11</td><td><span class="s h">High</span></td><td>Corrupt or out-of-range settings throw from the constructor (<code>Program.cs:122</code>, <code>CoreModels.cs:346-359</code>).</td><td>Wren will not start at all; the only remedy is hand-editing JSON.</td><td>Start with defaults, keep the bad file, offer “restore backup / reset” in the UI. Clamp ranges instead of rejecting the file.</td></tr>
+<tr><td>R12</td><td><span class="s m">Med</span></td><td>If stopping the microphone fails (for example the device was unplugged), the handle is kept and every later start throws <code>MICROPHONE_CLEANUP_PENDING</code> (<code>NativeServices.cs:517, 642-664</code>). Buffers are re-queued inside a <code>waveIn</code> function callback, which the API documents as deadlock-prone (<code>:622</code>).</td><td>Unplugging a headset mid-dictation can leave recording stuck.</td><td>Move capture to WASAPI (or event-driven waveIn) on its own thread; always release on failure.</td></tr>
+<tr><td>R13</td><td><span class="s m">Med</span></td><td>The microphone is stored as an index (<code>CoreModels.cs:199</code>); names are truncated to 31 characters by the legacy API.</td><td>Plugging in another device silently switches microphone.</td><td>Store the endpoint ID; follow the Windows default by default.</td></tr>
+<tr><td>R14</td><td><span class="s m">Med</span></td><td>Silence auto-stop is decided when recording starts, but a tap-latched session only becomes “latched” on key-up (<code>Program.cs:285, 298, 345</code>).</td><td>A tap-locked session never stops on silence; it runs to the 180-second limit.</td><td>Set the flag when the latch is established.</td></tr>
+<tr><td>R15</td><td><span class="s m">Med</span></td><td>The start cue is the Windows beep, played after the microphone opens (<code>Program.cs:349</code>). There is no stop cue although the setting says there is.</td><td>The beep is recorded and can be transcribed as noise.</td><td>Own short cues; play start before capture, stop after.</td></tr>
+<tr><td>R16</td><td><span class="s m">Med</span></td><td>The indicator is created with “never activate” fixed at creation (<code>HudAndOverlays.cs:109-121</code>), then asked to take focus for review. After review, focus must return to the exact same control within 50 ms (<code>NativeServices.cs:299-307</code>).</td><td>Review text box cannot be clicked into; “focus changed” after approving.</td><td>Separate activating review window; restore focus and poll briefly before giving up.</td></tr>
+<tr><td>R17</td><td><span class="s m">Med</span></td><td>Indicator and flyout always use the primary screen (<code>HudAndOverlays.cs:220, 499, 546</code>); a 30 fps timer runs for the life of the process (<code>:72</code>); a new window region is allocated on every resize and not freed (<code>:283</code>).</td><td>Indicator on the wrong monitor; needless battery use.</td><td>Screen of the focused window; run the timer only while visible.</td></tr>
+<tr><td>R18</td><td><span class="s m">Med</span></td><td>History is rewritten in full on the UI thread after each dictation; at 16 MiB it throws on every dictation (<code>CoreModels.cs:383-391</code>).</td><td>Growing stutter, then an error after every successful insert.</td><td>Append-only store or SQLite; prune oldest automatically.</td></tr>
+<tr><td>R19</td><td><span class="s m">Med</span></td><td>A legacy <code>WakeWordEnabled</code> value makes every settings change throw (<code>Program.cs:238, 447</code>).</td><td>Error box on each toggle until “Use supported settings” is found.</td><td>Migrate unsupported values once at load, with a notice.</td></tr>
+<tr><td>R20</td><td><span class="s m">Med</span></td><td>“Workspace files” for developer mode are read from Wren’s own working directory (<code>NativeServices.cs:280</code>).</td><td>Spoken filenames never match the project you are in.</td><td>Derive from the target window, or remove the claim.</td></tr>
+<tr><td>R21</td><td><span class="s m">Med</span></td><td>No log file, no crash handler beyond a message box, no version resource or application manifest (<code>build-all.ps1:38</code>); “1.7.5” is typed in about ten places.</td><td>Problems in the field cannot be diagnosed.</td><td>Rotating local log (no transcript content), single version constant, manifest.</td></tr>
+<tr><td>R22</td><td><span class="s l">Low</span></td><td>Tray tooltip, menu text and flyout header are built once and go stale when the key changes; the flyout cannot be dismissed by clicking the tray icon again; the correction observer compares the whole field to the pasted text, so it only works in empty fields.</td><td>Small inconsistencies.</td><td>Covered by the rewrite.</td></tr>
+</tbody></table></div>
+
+<h2 id="security">Security and privacy</h2>
+<p>Nothing here lets another user or a remote party take control. These are hardening items for an enterprise deployment.</p>
+<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>Fix</th></tr></thead><tbody>
+<tr><td>S1</td><td><span class="s h">High</span></td><td>Installer rewrites the user PATH through an API that expands variables, so entries such as <code>%JAVA_HOME%\bin</code> are permanently flattened on install, rollback and uninstall (<code>SetupInstaller.cs:202-206, 291</code>).</td><td>Read and write <code>HKCU\Environment</code> without expansion, preserving the value type.</td></tr>
+<tr><td>S2</td><td><span class="s h">High</span></td><td>Uninstall without <code>--dir</code> trusts the registry’s install location before its own folder; the test suite’s uninstall step can therefore remove a developer’s real installation (<code>SetupInstaller.cs:63-66</code>, <code>test.ps1:55</code>).</td><td>Prefer the executable’s own directory; pass <code>--dir</code> in tests.</td></tr>
+<tr><td>S3</td><td><span class="s h">High</span></td><td>User-supplied replacement and snippet text is used as a regex replacement pattern (<code>FormattingEngine.cs:114, 282</code>). Not exploitable, but <code>$0.99</code> or <code>$_</code> in a snippet inserts the wrong text.</td><td>Use a match evaluator.</td></tr>
+<tr><td>S4</td><td><span class="s m">Med</span></td><td>Transcripts and optional recordings are plain files. Documented, but below what regulated users expect.</td><td>Optional DPAPI encryption per Windows account; “keep nothing” mode.</td></tr>
+<tr><td>S5</td><td><span class="s m">Med</span></td><td>The pipe client does not verify who owns the server or restrict impersonation (<code>RuntimeServices.cs:98</code>). <span class="s l">unverified</span></td><td>Identification-level impersonation plus an owner check.</td></tr>
+<tr><td>S6</td><td><span class="s m">Med</span></td><td>Release builds need a certificate nobody has supplied; development builds are unsigned and have no manifest, so SmartScreen and enterprise allow-listing will block them.</td><td>Signing certificate, manifest, version resource, timestamp fallback.</td></tr>
+<tr><td>S7</td><td><span class="s l">Low</span></td><td>Pasting into elevated windows fails without explanation (Windows blocks input from a normal process). The “About” page advertises <code>wren://</code> links that the installer does not register.</td><td>Detect elevation and say so; remove the claim or register the scheme deliberately.</td></tr>
+</tbody></table></div>
+
+<h2 id="installer">Installer and CLI</h2>
+<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>Fix</th></tr></thead><tbody>
+<tr><td>I1</td><td><span class="s m">Med</span></td><td>A trailing backslash in <code>--dir</code> breaks self-uninstall and later upgrade checks (<code>SetupInstaller.cs:84, 139, 294</code>).</td><td>Normalise the path once.</td></tr>
+<tr><td>I2</td><td><span class="s m">Med</span></td><td>Silent uninstall returns success before the helper has run; the helper copy in the temp folder is never removed (<code>:86-90</code>). Double-clicking <code>Uninstall-Wren.exe</code> opens the install wizard.</td><td>Wait and propagate the exit code; default to uninstall by file name.</td></tr>
+<tr><td>I3</td><td><span class="s m">Med</span></td><td>Uninstall removes files before integrations and has no rollback; a null shell type can leave it half-removed (<code>:286-304, 372</code>). A foreign desktop shortcut aborts the whole install with a misleading message (<code>:409-418</code>).</td><td>Integrations first; null checks; skip or rename the shortcut.</td></tr>
+<tr><td>I4</td><td><span class="s m">Med</span></td><td>The setup wizard installs on the UI thread, with no progress, cancel, default button or finish page; fixed colours with about 3.4:1 contrast on the main button; not DPI-aware.</td><td>Rebuild alongside the app UI; offer silent MSI or MSIX for IT deployment.</td></tr>
+<tr><td>I5</td><td><span class="s m">Med</span></td><td>CLI output names collide with user files (<code>notes.wav --md --force</code> twice destroys an existing <code>notes.md</code>) (<code>CliProgram.cs:150-155, 229</code>). A failed batch leaves partial output that blocks the retry.</td><td>Stage outputs, commit at the end; never overwrite an existing backup.</td></tr>
+<tr><td>I6</td><td><span class="s m">Med</span></td><td>Subtitle cues are written raw: a “new paragraph” inside a cue splits it; <code>&lt;</code>, <code>&amp;</code> and <code>--&gt;</code> are not escaped in WebVTT (<code>:234-259</code>). IPC commands always exit 0 (<code>:64-73</code>).</td><td>Sanitise cues; map replies to exit codes.</td></tr>
+</tbody></table></div>
+
+<h2 id="formatter">Formatter</h2>
+<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>Example</th></tr></thead><tbody>
+<tr><td>F1</td><td><span class="s h">High</span></td><td>Voice edit of a selection triggers on any utterance containing “list” or “bullet” (<code>FormattingEngine.cs:188</code>); on by default.</td><td>With text selected, “Listen, we need…” replaces the selection with bullets and drops the dictation.</td></tr>
+<tr><td>F2</td><td><span class="s h">High</span></td><td>Self-correction cues need no pause or punctuation (<code>:359</code>).</td><td>“we went to the park I mean it was fun” → “we went to it was fun”.</td></tr>
+<tr><td>F3</td><td><span class="s h">High</span></td><td>Spoken filenames take up to five preceding words (<code>:538</code>).</td><td>“edit the formatting engine dot cs” → <code>EditTheFormattingEngine.cs</code>.</td></tr>
+<tr><td>F4</td><td><span class="s m">Med</span></td><td>Fuzzy dictionary correction uses absolute distances and is on by default (<code>:222-243</code>); fuzzy snippet match beats a later exact match (<code>:268</code>); expansions are re-processed by later rules (<code>:73-84</code>).</td><td>“reads” → “Redis”; a snippet “Billing period: 30 days” → “Billing.: 30 days”.</td></tr>
+<tr><td>F5</td><td><span class="s m">Med</span></td><td>“get status / pull / add” becomes “git …” in ordinary prose (<code>:518</code>); the filler rule deletes the German word “er” (<code>:339</code>).</td><td>“get pull requests reviewed” → “git pull requests reviewed”.</td></tr>
+<tr><td>F6</td><td><span class="s l">Low</span></td><td>Numbers beyond tens, teens, decimals and plain “three pm” stay as words; no capital after a mid-utterance full stop; idiom protection covers nine phrases; patterns are culture-sensitive (Turkish locale) and exceed the regex cache.</td><td>“five percent” stays as spoken.</td></tr>
+</tbody></table></div>
+<p class="muted">The formatter has seven tests. It needs a table-driven corpus of a few hundred cases before any rule is touched, so fixes cannot regress other phrases.</p>
+
+<h2 id="ux">UI and UX</h2>
+<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>In the prototype</th></tr></thead><tbody>
+<tr><td>U1</td><td><span class="s h">High</span></td><td><b>Invented status and data.</b> Permissions shows three hard-coded “Active” ticks and names APIs that are not used (<code>Settings…cs:1158-1163</code>). The activity heatmap is random numbers (<code>:1084-1106</code>). With no history, pace shows 148 WPM and at least 1 minute saved (<code>:1064</code>). Sound page claims Bluetooth and silent-mic detection that does not exist.</td><td>Readiness is measured live; statistics come from history or show an empty state.</td></tr>
+<tr><td>U2</td><td><span class="s h">High</span></td><td><b>Not responsive.</b> Every control has fixed pixel bounds in a 740-pixel column; no DPI awareness, so it is blurred or clipped above 100% scaling; long labels truncate.</td><td>Layout follows the window: sidebar, icon rail, then top bar.</td></tr>
+<tr><td>U3</td><td><span class="s h">High</span></td><td><b>Not accessible.</b> The indicator’s buttons are painted rectangles with hit-testing, invisible to keyboard and screen readers. No accessible names, tab order or mnemonics. Emoji stand in for icons. Fixed dark colours ignore Windows light and high-contrast themes.</td><td>Real controls, visible focus, labelled switches, light, dark and system themes.</td></tr>
+<tr><td>U4</td><td><span class="s h">High</span></td><td><b>Lists are add-only.</b> Dictionary terms, replacements and snippets cannot be edited or deleted. Sample text is pre-filled as real values, so “Add” inserts “PostHog”. Per-app rules have no screen at all. History promises search and replay; the page has neither, and no per-item delete.</td><td>Search, add, edit, delete with undo, import and export.</td></tr>
+<tr><td>U5</td><td><span class="s m">Med</span></td><td><b>Clutter from features that do not exist.</b> Greyed-out mouse trigger, wake word, voice activation, media ducking and launch-at-login controls across four pages; a “License” page with no licensing.</td><td>Listed once under Settings › About.</td></tr>
+<tr><td>U6</td><td><span class="s m">Med</span></td><td><b>Indicator.</b> A strip is pinned to the top-centre of the screen at all times and expands on hover, over browser tabs and title bars. No distinct “transcribing” state; Done and Cancel stay drawn but Done does nothing. The caption area never shows speech. Square border inside a rounded, aliased window.</td><td>Hidden when idle; listening, locked, transcribing, review, inserted and three error states.</td></tr>
+<tr><td>U7</td><td><span class="s m">Med</span></td><td><b>First run.</b> The “wizard” is one screen with a formatting sandbox. It does not check the microphone, the speech language or the key. Settings opens on every launch unless <code>--minimized</code> is passed.</td><td>Five steps that confirm each dependency, then a real attempt.</td></tr>
+<tr><td>U8</td><td><span class="s m">Med</span></td><td><b>Copy.</b> Labels describe implementation (“WH_KEYBOARD_LL”, “ExcludeClipboardContentFromMonitorProcessing”, “Top-Edge Stage (Dynamic Center Stage)”). “Transcribe Audio / Video File” accepts WAV only. Tap threshold reads 260 ms, code uses 280.</td><td>Plain language; one wording per concept.</td></tr>
+<tr><td>U9</td><td><span class="s l">Low</span></td><td>Accent colour on every button, so nothing is primary. Tray icon never changes while recording. Marketing page has mojibake (“Wren?s”) and a placeholder price.</td><td>One primary action per view; stateful tray icon.</td></tr>
+</tbody></table></div>
+
+<h2 id="gaps">Feature gaps worth closing</h2>
+<ol>
+<li><b>Live captions and faster results.</b> Audio is recognised only after release, from a buffer. Feeding the recogniser while recording gives partial text in the indicator and removes most of the wait.</li>
+<li><b>Recognition quality.</b> Windows desktop Speech is a 2009-era engine. Put the recogniser behind an interface now, then add a modern on-device model as an optional download in a later release. The <code>crates/</code> prototype already points this way.</li>
+<li><b>Start with Windows</b>, pause shortcut, and a custom key or mouse button.</li>
+<li><b>Per-app rules editor</b>, vocabulary import and export, history search, per-item delete, replay.</li>
+<li><b>More input formats</b> for file transcription through Media Foundation (MP3, M4A, MP4), plus JSON export in the app.</li>
+<li><b>Enterprise controls.</b> Group Policy or a machine-wide config for retention, history on or off, context awareness and updates; MSI or MSIX package; signed updates.</li>
+<li><b>Type-instead-of-paste fallback</b> so dictation still works where the destination cannot be verified or the clipboard is busy.</li>
+</ol>
+
+<h2 id="direction">Recommended direction</h2>
+<h3>Design</h3>
+<p>Keep the brand (the bird, rose and amber, DM Serif for the name, Geist for text). Change the temperament: neutral surfaces, the accent reserved for the one primary action and the live recording signal, Windows light, dark and high-contrast themes. Structure follows what people do rather than how the code is split: Home, Dictation, Formatting, Vocabulary, Transcribe a file, History, Settings.</p>
+<h3>Technology</h3>
+<p>Move the windows to <b>WPF on .NET Framework 4.8</b> and keep everything below the UI. WPF is already present wherever the app runs, the build already references its assemblies, and it provides layout that reflows, per-monitor DPI, UI Automation for every control, theming and vector rendering. Screens can be loaded from embedded XAML, so the single-<code>csc</code> build with no package downloads stays intact. WinUI 3 on modern .NET would look slightly more native but adds a runtime to ship and a new toolchain; I would not take that on in the same release.</p>
+
+<h2 id="plan">Plan</h2>
+<div>
+<div class="ph"><b>Phase 0<small>about 1 week</small></b><div><p><b>Safety net.</b> Formatter corpus (300+ cases, current behaviour recorded first). Characterisation tests for settings, history and CLI. Log file, version constant, manifest. Fix S2 so the tests cannot touch a real installation. Nothing user-visible changes.</p></div></div>
+<div class="ph"><b>Phase 1<small>2 to 3 weeks</small></b><div><p><b>Make dictation dependable.</b> R1 to R7, R10 to R16, S1, S3, F1 to F3. Hook thread and key swallowing, robust paste with typing fallback, device handling, settings recovery, non-modal errors. Ships as 1.8 on the current UI, so the fixes are not held back by the redesign.</p></div></div>
+<div class="ph"><b>Phase 2<small>3 to 4 weeks</small></b><div><p><b>New interface.</b> WPF shell, the seven pages, indicator, flyout, first-run setup and the installer wizard, built to the prototype. Accessibility pass with Narrator and keyboard only, at 100% to 250% scaling and in high contrast. Old WinForms windows remain behind a flag until parity is signed off, then are deleted.</p></div></div>
+<div class="ph"><b>Phase 3<small>2 to 3 weeks</small></b><div><p><b>Capability.</b> Streaming recognition with live captions, start with Windows, pause, custom key, more file formats, history store, optional encryption, remaining formatter and CLI items.</p></div></div>
+<div class="ph"><b>Phase 4<small>ongoing</small></b><div><p><b>Enterprise.</b> Signed releases, MSI or MSIX, policy settings, update channel, and a modern speech engine as an opt-in.</p></div></div>
+</div>
+<p class="muted">Durations assume one engineer and are estimates from reading the code, not from a measured velocity.</p>
+
+<h2 id="regress">How regressions are prevented</h2>
+<ul>
+<li><b>Record before changing.</b> Each area gets tests that pin today’s correct behaviour before its code is touched. Intentional changes are reviewed as test diffs.</li>
+<li><b>Settings and history files stay compatible.</b> Same locations and field names; new fields are additive; a migration test loads files written by 1.7.5.</li>
+<li><b>CLI and IPC contracts are frozen</b> (commands, replies, exit codes except I6, which is called out in release notes).</li>
+<li><b>Old and new UI run side by side</b> during Phase 2, with a parity checklist per page.</li>
+<li><b>Manual matrix on real hardware</b> before each release, extending <code>docs/validation.md</code>: Windows 10 and 11, two keyboard layouts including one with AltGr, USB and Bluetooth microphones, two monitors at different scaling, Office, a browser, a terminal, an elevated window.</li>
+<li><b>CI</b> keeps running <code>test.ps1</code> on every push and adds the formatter corpus and UI automation smoke tests.</li>
+</ul>
+
+<h2 id="decide">Decisions needed from you</h2>
+<ol>
+<li><b>Direction.</b> Approve the prototype’s structure and look, or say what to change.</li>
+<li><b>Framework.</b> WPF on .NET Framework 4.8 (recommended) or WinUI 3 on modern .NET.</li>
+<li><b>Order.</b> Ship the reliability fixes first as 1.8 on the current UI (recommended), or hold everything for 2.0.</li>
+<li><b>Default key.</b> Change the default from Right Alt to Right Ctrl for new installs; existing users keep theirs.</li>
+<li><b>Prototypes in the repo.</b> <code>crates/</code>, <code>ui/</code> and <code>marketing.html</code> describe features the product does not have. Archive them on a branch, or keep them.</li>
+</ol>
+</main>
+</div>
