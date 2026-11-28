@@ -1,50 +1,47 @@
-//! `wren-app`: Tauri v2 Desktop Host & Command Dispatcher for Wren 1.7.5 Windows Clone.
+//! `wren.exe`, the tray app. M0: resolves the data folder, starts logging and opens an empty
+//! shell window. Tray, single instance and the dictation pipeline arrive in later milestones.
 
-use wren_core::{llm_model_catalog, voice_model_catalog, AppSettings, DictationStatsSummary, TranscriptHistoryItem};
-use wren_formatter::{format_transcript_deterministic, FormattingContext, FormattingResult};
-use std::sync::Mutex;
+// No console window in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-pub struct AppState {
-    pub settings: Mutex<AppSettings>,
-    pub history: Mutex<Vec<TranscriptHistoryItem>>,
-    pub stats: Mutex<DictationStatsSummary>,
-}
+use std::process::ExitCode;
 
-impl Default for AppState {
-    fn default() -> Self {
-        Self {
-            settings: Mutex::new(AppSettings::default()),
-            history: Mutex::new(Vec::new()),
-            stats: Mutex::new(DictationStatsSummary::default()),
+use wren_core::{init_logging, split_data_dir_arg, DataDir, WrenError};
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(code = error.code(), %error, "startup failed");
+            // M5 replaces this with a proper first-run / recovery window. Until then the
+            // reason goes to stderr (visible in debug builds and when started from a console).
+            eprintln!("{} {}", error.user_message(), error.next_step());
+            ExitCode::from(2)
         }
     }
 }
 
-pub fn handle_format_preview(raw_text: &str, settings: &AppSettings) -> FormattingResult {
-    let mut ctx = FormattingContext::default();
-    ctx.polish_level = settings.polish_level;
-    ctx.tone = settings.default_tone;
-    ctx.language = settings.spoken_language.clone();
-    ctx.spoken_punctuation_enabled = settings.spoken_punctuation_enabled;
-    ctx.developer_mode_enabled = settings.developer_mode_enabled;
-    ctx.custom_dictionary = settings.dictionary_terms.iter().map(|t| t.term.clone()).collect();
-    ctx.replacements = settings.dictionary_replacements.clone();
-    ctx.snippets = settings.voice_snippets.clone();
-    if settings.translation_enabled {
-        ctx.translation_target_language = Some(settings.translation_target_language.clone());
-    }
-    format_transcript_deterministic(raw_text, &ctx)
-}
+fn run() -> Result<(), WrenError> {
+    let (data_override, _rest) = split_data_dir_arg(std::env::args_os().skip(1))?;
+    let data = DataDir::resolve(data_override.as_deref())?;
 
-fn main() {
-    let state = AppState::default();
-    let settings = state.settings.lock().unwrap();
-    let voice_models = voice_model_catalog();
-    let llm_models = llm_model_catalog();
-    println!(
-        "Wren 1.7.5 Desktop Host initialized ({} voice models, {} formatting LLMs, hold-to-talk: {})",
-        voice_models.len(),
-        llm_models.len(),
-        settings.hold_to_talk_key
-    );
+    // A missing log must not stop the app (see WrenError::LoggingUnavailable::next_step).
+    let _log = match init_logging(&data, "wren") {
+        Ok(guard) => Some(guard),
+        Err(error) => {
+            eprintln!("{} {}", error.user_message(), error.next_step());
+            None
+        }
+    };
+    tracing::info!(data_dir = %data.root().display(), "starting");
+
+    let result = tauri::Builder::default().run(tauri::generate_context!());
+    if let Err(error) = result {
+        tracing::error!(%error, "tauri runtime failed");
+        return Err(WrenError::WindowFailed {
+            reason: error.to_string(),
+        });
+    }
+    tracing::info!("exited");
+    Ok(())
 }

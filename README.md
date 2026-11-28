@@ -1,6 +1,10 @@
 # Wren for Windows
 
-Wren is a Windows desktop dictation application with a CLI for PCM WAV transcription. The supported implementation is `native-win/`, built with C# and .NET Framework. Version 1.7.5 is a development build; a signed release and interactive acceptance testing are still required before distribution.
+> **Wren 2.0 is being rebuilt in Rust (Tauri 2).** The plan and status are in [docs/rewrite/PLAN.md](docs/rewrite/PLAN.md); build commands and tool versions are in [docs/rewrite/decisions/toolchain.md](docs/rewrite/decisions/toolchain.md). The C# app described below now lives in `legacy/` as a behaviour reference only: run its scripts as `legacy\test.ps1` and `legacy\build-all.ps1`. This README is rewritten in milestone M8.
+
+## Legacy C# build (reference only)
+
+Wren is a Windows desktop dictation application with a CLI for PCM WAV transcription. The legacy implementation is `legacy/native-win/`, built with C# and .NET Framework. Version 1.7.5 is a development build; a signed release and interactive acceptance testing are still required before distribution.
 
 ## Supported behavior
 
@@ -14,7 +18,7 @@ Wren is a Windows desktop dictation application with a CLI for PCM WAV transcrip
 
 External ASR models, downloadable model installation, GPU routing, LLM refinement, translation, automatic language detection, wake words, automatic voice activation, mouse triggers, startup registration, media-volume controls, and commercial license enforcement are **unavailable**. Their old controls are removed or disabled. Existing unsupported configuration is preserved; use **Models & Language → Use supported Windows Speech settings** to explicitly select the implemented path. The previous settings remain in `settings.json.bak` after saving.
 
-`crates/`, `ui/`, and `marketing.html` are experimental prototypes, not the packaged desktop runtime. Their illustrative behavior is not evidence of supported product functionality. The current informational website is `marketing/index.html`.
+The current informational website is `marketing/index.html`.
 
 ## Build and test
 

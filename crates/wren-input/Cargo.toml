@@ -1,10 +1,12 @@
 [package]
 name = "wren-input"
+description = "Low-level keyboard hook on its own thread."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
 
-[dependencies]
-wren-core = { path = "../wren-core" }
-serde.workspace = true
-windows.workspace = true
-thiserror.workspace = true
+[lints]
+workspace = true

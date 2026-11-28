@@ -1,10 +1,19 @@
 [package]
 name = "wren-cli"
+description = "Command-line client: file transcription and control of the running app."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [[bin]]
-name = "wren"
+name = "wren-cli"
 path = "src/main.rs"
 
-# This adapter deliberately has no runtime dependencies until implemented.
+[dependencies]
+wren-core.workspace = true
+
+[lints]
+workspace = true

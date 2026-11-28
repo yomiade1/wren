@@ -1,16 +1,34 @@
 [package]
 name = "wren-app"
+description = "Wren tray app: Tauri commands, tray, windows, single instance."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+default-run = "wren"
+
+[[bin]]
+name = "wren"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { workspace = true, features = [] }
 
 [dependencies]
-wren-core = { path = "../wren-core" }
-wren-formatter = { path = "../wren-formatter" }
-wren-audio = { path = "../wren-audio" }
-wren-input = { path = "../wren-input" }
-wren-uia = { path = "../wren-uia" }
-wren-workspace = { path = "../wren-workspace" }
-wren-inference = { path = "../wren-inference" }
-serde.workspace = true
-serde_json.workspace = true
-tokio.workspace = true
+wren-core.workspace = true
+tauri = { workspace = true, features = [] }
+tracing.workspace = true
+
+[lints]
+workspace = true
+
+# Spike B example only (examples/spike_indicator.rs).
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }

@@ -215,7 +215,7 @@ M2 and M3 can run in parallel after M1. M5 can start against fakes once M1 is do
 
 | Milestone | State | Session / commit | Carry-over |
 | --- | --- | --- | --- |
-| M0 Foundations and spikes | not started | | |
+| M0 Foundations and spikes | in progress | 2026-11-28, local Windows session | Done and run on Windows: legacy move, `marketing.html` removed (`marketing/` kept, D5), workspace restructured to the section 3 crates (`wren-core` and a trimmed `wren-formatter` kept; old model catalogue, LLM prompt/guards, licence and `ed25519-dalek` code deleted; authors fixed), `wren-core` (error, logging, version, data folder, `--data-dir`), Tauri 2 shell with prototype tokens and bundled fonts, PerMonitorV2 manifest and version resource, CI workflow, Spike B (`decisions/indicator.md`, Tauri window, 9/9 checks pass). Versions: `decisions/toolchain.md`. **Still open:** (1) Spike A not run: a background agent that would download and benchmark engine binaries was blocked by the session's permission classifier; it needs the owner's go-ahead, then `decisions/engine.md` and the owner's engine pick. (2) CI not yet run on GitHub (not pushed). (3) Window checked at 100% only (one monitor); the owner must check 200%. Notes for M1: `wren-formatter` test `test_numbers_currencies_and_initialisms` already failed before M0 and is `#[ignore]`d (F6); the crate allows `clippy::unwrap_used` until it is ported. For M4: Narrator announcements, two monitors, review focus (see `decisions/indicator.md`). |
 | M1 Formatter, storage, exports | not started | | |
 | M2 Audio and speech | not started | | |
 | M3 Shortcut, session, insertion | not started | | |
