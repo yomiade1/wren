@@ -1,6 +1,6 @@
 # Wren 2.0: Rust rewrite plan
 
-Status: **proposed, awaiting owner approval of the open decisions in section 9.**
+Status: **approved by the owner on 2026-11-28.** The decisions in section 9 are settled.
 Written 2026-11-28 against commit `0a8c50a`. Supersedes the WPF plan in `docs/proposal/wren-review-and-plan.html` (sections "Direction" and "Plan" there now mirror this file).
 
 Wren has not been released and has no users. That removes the two constraints that made a rewrite risky: there is nothing to migrate and nobody waiting on a fix release. The C# app in `native-win/` becomes a behaviour reference, not a product to maintain.
@@ -9,14 +9,18 @@ Wren has not been released and has no users. That removes the two constraints th
 
 Each milestone below is written to be picked up cold. Start a session with:
 
-> Read `docs/rewrite/PLAN.md`. Do milestone **M_n_**. Follow its scope and "done when" list, update the status table when you finish, and list anything you could not verify.
+> Read `docs/rewrite/PLAN.md` and do the next milestone.
+
+"Next" means the first row in the status table (section 8) that is not `done` and whose prerequisites in the order diagram are `done`. If a milestone is `in progress`, continue it from its carry-over notes. Follow the milestone's scope and "done when" list, update the status table when you finish, and list anything you could not verify.
+
+The intended setup is Claude Code running locally on the owner's Windows PC, where everything can be built and run. Prerequisites on that machine: Rust (stable, `x86_64-pc-windows-msvc`), Visual Studio Build Tools with the C++ workload, Node.js LTS, and the WebView2 runtime. M0 confirms and records exact versions.
 
 Rules for every milestone session:
 
 1. Read sections 2 to 5 and the milestone itself before writing code. Read the C# file named under "Reference" for behaviour, not for structure.
 2. Stay inside the milestone's scope. If something outside it is broken, note it under "Carry-over" in the status table rather than fixing it.
 3. Every finding ID listed in the milestone (R1, U4, ...) needs a test or a written manual check that proves it is closed. Appendix A says what each ID means.
-4. Do not claim a Windows behaviour works unless it ran on Windows. Cloud sessions are Linux: platform-neutral crates can be built and tested there; Windows-only crates are verified by CI on `windows-latest`; anything involving a microphone, keyboard hook, focus, clipboard or display needs the manual checklist run on a real PC by the owner.
+4. Do not claim a Windows behaviour works unless it ran on Windows. In a local Windows session, build and run it. An agent still cannot speak into a microphone or judge what a screen looks like, so anything involving real audio, the physical keyboard, focus across apps or visual quality ends with a short manual checklist for the owner. In a Linux cloud session, only the platform-neutral crates can be built and tested; say so.
 5. Update the status table (section 8) in the same commit as the work.
 
 ## 2. Product definition (unchanged by the rewrite)
@@ -203,9 +207,9 @@ M2 and M3 can run in parallel after M1. M5 can start against fakes once M1 is do
 
 ## 7. Verification limits to plan around
 
-- Cloud sessions cannot run Windows code. They can build and test M1 fully and the state machine in M3; for the rest they rely on CI and on the owner running each milestone's manual checklist on a PC.
-- Each Windows-facing milestone must therefore end with a written checklist and a build artefact from CI that the owner can download and try.
-- Attaching the owner's Windows machine to a session removes most of this limit for M2 to M5.
+- Local Windows sessions can compile, run tests, launch the app and drive it. They cannot supply speech or eyes: each Windows-facing milestone ends with a manual checklist (a few minutes) for the owner.
+- Linux cloud sessions can build and test M1 and the state machine in M3 only. Do not use them for M2, M4, M5 or M7.
+- CI on `windows-latest` is the shared check that the tree builds and tests pass from a clean machine.
 
 ## 8. Status
 
@@ -221,17 +225,17 @@ M2 and M3 can run in parallel after M1. M5 can start against fakes once M1 is do
 | M7 Installer, signing, updates | not started | | |
 | M8 Hardening and release | not started | | |
 
-## 9. Open decisions
+## 9. Decisions (settled 2026-11-28)
 
-| # | Decision | Recommendation |
+| # | Decision | Outcome |
 | --- | --- | --- |
 | D1 | UI shell | Tauri 2. |
-| D2 | Speech engine and how the model reaches the user | Decide after Spike A. Leaning towards one small model bundled in the installer so dictation works offline on first run, with larger models as an optional download. |
-| D3 | Keep Windows Speech as a zero-download fallback engine? | No, unless Spike A shows the bundled model is too slow on low-end hardware. |
-| D4 | Updates | Signed in-app update check that can be disabled by policy. |
-| D5 | `marketing/` | Keep, fix the corrupted characters and placeholder price in M8. |
+| D2 | Speech engine and model delivery | Engine picked from the Spike A write-up in M0. One small model is bundled in the installer so dictation works offline on first run; larger models are an optional download. Revisit only if the spike contradicts this. |
+| D3 | Windows Speech as a fallback engine | Not included, unless Spike A shows the bundled model is too slow on low-end hardware. |
+| D4 | Updates | Signed in-app update check that policy can disable. |
+| D5 | Marketing | Keep `marketing/` and fix it in M8; delete `marketing.html` in M0. |
 | D6 | Minimum OS | Windows 10 22H2 and Windows 11, x64. ARM64 after 2.0. |
-| D7 | Policy controls (retention, history, context awareness, updates) for managed PCs | After 2.0 unless there is a customer who needs them at launch. |
+| D7 | Policy controls for managed PCs | After 2.0. |
 
 ## Appendix A. Findings to close
 

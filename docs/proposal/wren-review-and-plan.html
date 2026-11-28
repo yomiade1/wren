@@ -184,12 +184,12 @@ td:first-child{white-space:nowrap;font:500 12.5px var(--f-mono);color:var(--fg-3
 <li><b>Honest verification.</b> Cloud sessions run on Linux. They can fully test M1 and the state machine; everything involving a microphone, the keyboard hook, focus, the clipboard or a display is verified by Windows CI plus a manual checklist that you run on a PC. Attaching your Windows machine to a session removes most of that limit.</li>
 </ul>
 
-<h2 id="decide">Decisions needed from you</h2>
+<h2 id="decide">Decisions (settled 28 November 2026)</h2>
 <ol>
-<li><b>UI shell.</b> Tauri 2 (recommended).</li>
-<li><b>Speech engine and model delivery.</b> Decided after the M0 spike. I lean towards bundling one small model so dictation works offline on first run, with larger models as an optional download.</li>
-<li><b>Windows Speech as a fallback engine.</b> Recommended no, unless the spike shows the bundled model is too slow on low-end PCs.</li>
-<li><b>Updates.</b> Signed in-app update check that policy can disable (recommended).</li>
+<li><b>UI shell.</b> Tauri 2 .</li>
+<li><b>Speech engine and model delivery.</b> Engine picked from the M0 spike. One small model is bundled so dictation works offline on first run, with larger models as an optional download.</li>
+<li><b>Windows Speech as a fallback engine.</b> Not included, unless the spike shows the bundled model is too slow on low-end PCs.</li>
+<li><b>Updates.</b> Signed in-app update check that policy can disable .</li>
 <li><b>Minimum OS.</b> Windows 10 22H2 and Windows 11, x64; ARM64 after 2.0.</li>
 <li><b>Marketing page.</b> Keep <code>marketing/</code> and fix it at release; remove the old <code>marketing.html</code>.</li>
 </ol>
