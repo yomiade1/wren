@@ -1,0 +1,283 @@
+# Wren 2.0: Rust rewrite plan
+
+Status: **proposed, awaiting owner approval of the open decisions in section 9.**
+Written 2026-11-28 against commit `0a8c50a`. Supersedes the WPF plan in `docs/proposal/wren-review-and-plan.html` (sections "Direction" and "Plan" there now mirror this file).
+
+Wren has not been released and has no users. That removes the two constraints that made a rewrite risky: there is nothing to migrate and nobody waiting on a fix release. The C# app in `native-win/` becomes a behaviour reference, not a product to maintain.
+
+## 1. How to use this file in a new session
+
+Each milestone below is written to be picked up cold. Start a session with:
+
+> Read `docs/rewrite/PLAN.md`. Do milestone **M_n_**. Follow its scope and "done when" list, update the status table when you finish, and list anything you could not verify.
+
+Rules for every milestone session:
+
+1. Read sections 2 to 5 and the milestone itself before writing code. Read the C# file named under "Reference" for behaviour, not for structure.
+2. Stay inside the milestone's scope. If something outside it is broken, note it under "Carry-over" in the status table rather than fixing it.
+3. Every finding ID listed in the milestone (R1, U4, ...) needs a test or a written manual check that proves it is closed. Appendix A says what each ID means.
+4. Do not claim a Windows behaviour works unless it ran on Windows. Cloud sessions are Linux: platform-neutral crates can be built and tested there; Windows-only crates are verified by CI on `windows-latest`; anything involving a microphone, keyboard hook, focus, clipboard or display needs the manual checklist run on a real PC by the owner.
+5. Update the status table (section 8) in the same commit as the work.
+
+## 2. Product definition (unchanged by the rewrite)
+
+Hold a key in any Windows app, speak, release; cleaned-up text appears at the cursor. Everything runs on the device. Secondary: transcribe an audio file to text or subtitles, from the app, Explorer or a CLI.
+
+Quality bar for 2.0: responsive, accessible, dependable, honest about its own state. Concretely:
+
+- The shortcut never silently stops working.
+- Dictated text is never lost: if it cannot be inserted it stays visible, on the clipboard and in history.
+- No modal error boxes on the dictation path; nothing steals focus from the app being typed into.
+- No invented status or data anywhere in the UI.
+- Fully usable by keyboard and with Narrator; follows Windows light, dark and high-contrast themes; correct from 100% to 250% scaling and across monitors.
+
+## 3. Architecture
+
+```
+wren.exe (tray app, Tauri 2)                 wren-cli.exe
+ ├─ ui/            HTML/CSS/TS front end       └─ talks to the app over a
+ │                 (from the prototype)           current-user named pipe,
+ ├─ wren-app       Tauri commands, tray,          or runs file transcription
+ │                 windows, single instance       in-process
+ ├─ wren-hud       recording indicator window
+ ├─ wren-session   dictation state machine  ← the only place that sequences
+ ├─ wren-input     keyboard hook thread        hook → audio → engine →
+ ├─ wren-audio     WASAPI capture, decode      format → insert
+ ├─ wren-speech    engine trait + engines
+ ├─ wren-insert    target capture (UIA), paste, type fallback
+ ├─ wren-formatter pure text rules
+ ├─ wren-store     settings, vocabulary, history, retention
+ ├─ wren-ipc       named pipe server/client
+ └─ wren-core      shared types, errors, logging, version
+```
+
+Principles:
+
+- **Platform-neutral where possible.** `wren-core`, `wren-formatter`, `wren-store`, `wren-session` (against traits) and export code must build and test on Linux. Windows API calls live only in `wren-input`, `wren-audio`, `wren-insert`, `wren-hud`, `wren-ipc` and `wren-app`, behind traits so `wren-session` can be tested with fakes.
+- **One state machine.** `Idle → Listening(hold|locked) → Transcribing → (Review) → Inserting → Done | Failed(reason)`. Every surface (indicator, tray icon, flyout, CLI `status`) renders that state. No booleans scattered across the app.
+- **Threads.** Keyboard hook on its own thread with its own message loop, doing nothing but posting events. Audio capture on its own thread. Engine work on a worker. UI thread never blocks on any of them.
+- **Errors are values.** One `WrenError` enum with a user-facing message and a next step for each variant. Internal codes go to the log, not the screen.
+- **One version.** Workspace `version` in `Cargo.toml` is the only place the version is typed.
+
+### Technology choices
+
+| Area | Choice | Why |
+| --- | --- | --- |
+| UI shell | Tauri 2 | The prototype is HTML and carries over; browser-grade accessibility, reflow and theming; built-in tray, single-instance, bundler and updater. |
+| Windows APIs | `windows` crate | Already in the workspace. |
+| Audio capture | WASAPI through the `windows` crate (or `cpal` if the M0 spike shows it handles device loss and endpoint IDs) | Replaces legacy waveIn. |
+| Speech | `SpeechEngine` trait; engine chosen by the M0 spike (section 9, D2) | Recognition quality is the main reason for the rewrite. |
+| Storage | SQLite (`rusqlite`, bundled) for history; a single JSON file with atomic replace for settings and vocabulary | History needs search, paging and per-item delete; settings should stay hand-readable. |
+| Installer | Tauri bundler (NSIS per-user), plus MSI for IT | Replaces the hand-written installer and its findings. |
+| Logging | `tracing` to a rotating file in the data folder | Never logs transcript text or audio. |
+
+Crate and tool versions are to be pinned in M0 after checking current releases; do not trust version numbers from memory.
+
+## 4. What must not be lost from the C# build
+
+The rewrite must keep these behaviours, each with a test. They are the "no regression" list.
+
+- Insertion refuses password fields and refuses when the destination cannot be verified.
+- Dictated text put on the clipboard is excluded from Windows clipboard history and cloud sync; the previous clipboard is restored only if nothing else changed it.
+- Settings and history writes are atomic with one backup; a corrupt file is preserved, never overwritten.
+- Audio retention policies (24 hours, 7 days, 30 days, latest 50, keep) and "clear all" delete only Wren's own files and refuse junctions and symbolic links.
+- Recording, recognition and file transcription are bounded (10 minutes of capture, 256 MiB input) and cancellable at every stage, including with Esc.
+- IPC is limited to the current Windows user and session, denies network access, bounds message size and has read/write deadlines.
+- CLI: strict option parsing, nonzero exit with a reason on stderr for every failure, export collision protection, `--` to end options.
+- Exports: TXT, Markdown, SRT, WebVTT, JSON with real timestamps.
+- Review before insert; copy-only mode; per-app formatting categories; spoken punctuation, self-corrections, dictionary replacements, snippets, selection transforms, developer substitutions.
+
+## 5. Front end
+
+Source of truth for layout, copy and states: `docs/proposal/wren-ui-prototype.html` (published at https://claude.ai/artifact/C63V38NQ7KdKAM8iGPXg5b).
+
+- Seven pages: Home, Dictation, Formatting, Vocabulary, Transcribe a file, History, Settings.
+- Recording indicator states: idle (nothing on screen), listening, locked, transcribing, review, inserted, nothing heard, can't paste, no microphone.
+- Tray flyout and five-step first-run setup.
+- Tokens (colour, type, radius) are the `:root` block of the prototype. Fonts are the repo's Geist and DM Serif Display, bundled locally, never fetched.
+- Plain TypeScript and CSS unless M5 finds a concrete need for a framework. No network requests from the UI.
+
+## 6. Milestones
+
+Sizes are rough guesses from reading the code, not measured. A milestone may take more than one session.
+
+### M0. Foundations and two spikes
+
+Scope:
+- Move `native-win/`, `tests/`, `build-all.ps1`, `test.ps1` to `legacy/` (kept as reference until M8). Remove `marketing.html` and decide the fate of `marketing/` (D5).
+- Restructure the Cargo workspace to the crate list in section 3. Audit the existing `crates/` code: keep what is correct in `wren-formatter` and `wren-core` as a starting point, delete the rest (model catalogue, licence code, unused `ed25519-dalek`). Fix `authors`.
+- Scaffold the Tauri 2 app with the prototype's tokens and an empty shell window; app manifest with per-monitor-v2 DPI awareness.
+- `wren-core`: error type, logging, version, data-folder resolution (`%LOCALAPPDATA%\Wren`, `--data-dir`).
+- CI on `windows-latest`: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`, Tauri build. Linux job for the platform-neutral crates. Commit `Cargo.lock`.
+- **Spike A, speech engine.** Compare candidate on-device engines on the same recordings for accuracy, time to first partial, time to final, memory, model size and licence. Write the result to `docs/rewrite/decisions/engine.md` with a recommendation.
+- **Spike B, indicator window.** Prove a top-most, non-activating, per-monitor window that is still exposed to screen readers, as either a Tauri window or a native one. Record the choice.
+
+Done when: CI is green on both jobs; an empty Wren window opens on Windows at 100% and 200% scaling; both spike write-ups exist and the owner has picked an engine.
+Closes: R21, S6 (manifest and version parts).
+
+### M1. Formatter, storage and exports (all testable on Linux)
+
+Reference: `legacy/native-win/FormattingEngine.cs`, `CoreModels.cs`, `CliProgram.cs`.
+
+Scope:
+- Build the formatter test corpus first: at least 300 table-driven cases in a data file, including every example in findings F1 to F6 with the *corrected* expected output, non-English and Turkish-locale cases, and idiom protection.
+- Port and fix the formatter. Literal replacement for user text; anchored whole-utterance selection commands; self-correction cues that need a pause marker; exact snippet matches before fuzzy; relative fuzzy thresholds; developer substitutions only in code contexts; protected snippet expansions; trace of rules applied.
+- `wren-store`: settings and vocabulary (JSON, atomic, backup, clamped ranges, recovery to defaults with the bad file kept), history (SQLite with search, paging, per-item delete, automatic pruning), retention policies, optional DPAPI encryption behind a trait so it compiles on Linux.
+- Export writers with cue sanitising and escaping.
+
+Done when: the corpus passes; store tests cover corruption, permission failure, retention and the junction check; no `unwrap` on I/O paths.
+Closes: F1 to F6, S3, S4, R11, R18, R19, I6 (cue part).
+
+### M2. Audio and speech
+
+Reference: `legacy/native-win/NativeServices.cs` (`AudioCaptureAndSpeechEngine`).
+
+Scope:
+- Capture on a dedicated thread; devices identified by endpoint ID; "follow Windows default" as the default; clean recovery when a device disappears mid-recording; live input level.
+- `SpeechEngine` trait with streaming partials and final result, cancellation, and a fake engine for tests. Implement the engine chosen in M0. Model files verified by hash before use.
+- File transcription with decoding of WAV and, through Media Foundation, MP3, M4A and MP4 audio; progress reporting; cancellation.
+- Start and stop cues that cannot be recorded.
+
+Done when: unit tests pass with the fake engine; on Windows, the manual checklist passes (default and non-default mic, unplug during recording, Bluetooth headset, 10-minute cap, cancel during transcription).
+Closes: R12, R13, R15; gaps 1, 2 and 5.
+
+### M3. Shortcut, session state machine and insertion
+
+Reference: `legacy/native-win/Program.cs` (hook and session), `NativeServices.cs` (`ContextAndInsertionService`).
+
+Scope:
+- Hook thread that swallows the configured key, with install-failure reporting and a watchdog that re-installs. One key enum shared with the UI. Default Right Ctrl. Hold, hold + lock, tap-to-toggle. Pause.
+- `wren-session` state machine against traits, fully unit-tested with fakes, including silence auto-stop in locked sessions and the session time limit.
+- Target capture: window, process, focused element, password and elevation checks, optional context text. Track the last non-Wren foreground window.
+- Insertion: wait for modifiers to be released, paste with `SendInput`, tolerant clipboard snapshot and restore, typed-text fallback, and a defined outcome for every failure (text kept on clipboard and in history, indicator shows why).
+- Post-insert correction observer that works in non-empty fields.
+
+Done when: state-machine tests cover every transition and failure; Windows manual checklist passes (US and a layout with AltGr; Notepad, Word, Excel, a browser, Windows Terminal, an elevated window, a password field; clipboard holding text, an image, files, an Excel range).
+Closes: R1, R2, R3, R5, R6, R7, R14, R16 (focus part), R20, S7.
+
+### M4. Recording indicator
+
+Scope: build the indicator per the prototype and Spike B. All nine states driven by the session state. Appears on the monitor of the focused window. Review editor that can take focus and returns it. Live caption from engine partials. Animations stop when hidden and honour reduced motion.
+
+Done when: every state is reachable from a debug menu and from real use; Narrator announces state changes; keyboard-only review works; correct on two monitors with different scaling.
+Closes: R10, R16, R17, U6.
+
+### M5. App window, tray and first-run setup
+
+Scope: the seven pages wired to real data and settings; tray icon with idle, recording and paused states; flyout that opens next to the tray on any taskbar edge; five-step setup that actually tests the microphone and key; start with Windows; live health checks; honest empty states; virtualised history list.
+
+Done when: every control in the prototype either works or has been removed; no hard-coded status; accessibility pass (Narrator, keyboard only, high contrast, 100 to 250% scaling, window resized to minimum); UI smoke tests in CI.
+Closes: R4, R8, R9, R22, U1 to U5, U7 to U9; gaps 3 and 4.
+
+### M6. CLI, IPC and Explorer integration
+
+Reference: `legacy/native-win/CliProgram.cs`, `RuntimeServices.cs`.
+
+Scope: `wren-cli` with `transcribe`, `status`, `start`, `stop`, `toggle`, `cancel`; exit codes that reflect the reply; staged outputs committed at the end; single instance; named pipe with current-user ACL, owner verification and identification-level impersonation; "Transcribe with Wren" Explorer verb.
+
+Done when: the legacy regression checks for CLI and IPC have Rust equivalents and pass in CI.
+Closes: S5, I5, I6.
+
+### M7. Installer, signing and updates
+
+Scope: per-user NSIS installer and an MSI; adds the CLI directory to the user PATH without expanding existing entries; clean uninstall that leaves user data unless asked; code signing wired into CI (certificate supplied by the owner); update mechanism per D4; SHA-256 of release artefacts.
+
+Done when: install, upgrade and uninstall pass in a disposable Windows profile, including a PATH that contains `%VARIABLES%`; signed build verifies.
+Closes: S1, S2, S6, I1 to I4.
+
+### M8. Hardening and release
+
+Scope: full manual matrix (Windows 10 and 11, two layouts, USB and Bluetooth mics, two monitors, Office, browser, terminal, elevated window); performance budgets (idle CPU near zero, time from release to text, memory); 8-hour soak with the shortcut; security pass over IPC, file handling and the updater; delete `legacy/`; rewrite `README.md` and `docs/validation.md`; tag 2.0.0.
+
+Done when: every ID in Appendix A is marked closed with evidence, and section 4 has a passing test per line.
+
+### Order
+
+```
+M0 ─► M1 ─┬─► M2 ─┐
+          ├─► M3 ─┼─► M4 ─► M5 ─► M7 ─► M8
+          └───────┴─► M6 ──────────┘
+```
+
+M2 and M3 can run in parallel after M1. M5 can start against fakes once M1 is done. M6 needs M3.
+
+## 7. Verification limits to plan around
+
+- Cloud sessions cannot run Windows code. They can build and test M1 fully and the state machine in M3; for the rest they rely on CI and on the owner running each milestone's manual checklist on a PC.
+- Each Windows-facing milestone must therefore end with a written checklist and a build artefact from CI that the owner can download and try.
+- Attaching the owner's Windows machine to a session removes most of this limit for M2 to M5.
+
+## 8. Status
+
+| Milestone | State | Session / commit | Carry-over |
+| --- | --- | --- | --- |
+| M0 Foundations and spikes | not started | | |
+| M1 Formatter, storage, exports | not started | | |
+| M2 Audio and speech | not started | | |
+| M3 Shortcut, session, insertion | not started | | |
+| M4 Recording indicator | not started | | |
+| M5 App window, tray, setup | not started | | |
+| M6 CLI, IPC, Explorer | not started | | |
+| M7 Installer, signing, updates | not started | | |
+| M8 Hardening and release | not started | | |
+
+## 9. Open decisions
+
+| # | Decision | Recommendation |
+| --- | --- | --- |
+| D1 | UI shell | Tauri 2. |
+| D2 | Speech engine and how the model reaches the user | Decide after Spike A. Leaning towards one small model bundled in the installer so dictation works offline on first run, with larger models as an optional download. |
+| D3 | Keep Windows Speech as a zero-download fallback engine? | No, unless Spike A shows the bundled model is too slow on low-end hardware. |
+| D4 | Updates | Signed in-app update check that can be disabled by policy. |
+| D5 | `marketing/` | Keep, fix the corrupted characters and placeholder price in M8. |
+| D6 | Minimum OS | Windows 10 22H2 and Windows 11, x64. ARM64 after 2.0. |
+| D7 | Policy controls (retention, history, context awareness, updates) for managed PCs | After 2.0 unless there is a customer who needs them at launch. |
+
+## Appendix A. Findings to close
+
+Full detail with file and line references: `docs/proposal/wren-review-and-plan.html`.
+
+Reliability
+- R1 Hook shares the UI thread and can be silently removed; install result unchecked.
+- R2 Trigger key is not swallowed (AltGr, menu focus, Start menu, Caps Lock).
+- R3 F23 option never matches.
+- R4 Embedded fonts freed while in use; mostly not rendered.
+- R5 Unreadable clipboard format aborts insertion.
+- R6 Paste sent while user modifiers may still be held; legacy `keybd_event`.
+- R7 Flyout "Paste" targets the flyout.
+- R8 Add buttons stack controls behind old ones.
+- R9 Control and font leaks; unpaged history.
+- R10 Modal error boxes with codes on the dictation path.
+- R11 Corrupt or out-of-range settings prevent startup.
+- R12 Microphone failure leaves capture stuck; re-queue inside callback.
+- R13 Microphone stored by index; names truncated.
+- R14 Tap-locked sessions never auto-stop on silence.
+- R15 Start beep is recorded; no stop cue.
+- R16 Indicator cannot be activated for review; 50 ms focus restore.
+- R17 Primary screen only; always-on timer; region leak.
+- R18 History rewritten in full on the UI thread; hard stop at 16 MiB.
+- R19 Legacy wake-word value makes every settings change throw.
+- R20 Workspace files read from Wren's own directory.
+- R21 No log, version resource or manifest.
+- R22 Stale tray text; flyout dismissal; correction observer only works in empty fields.
+
+Security and privacy
+- S1 Installer flattens `%VARIABLES%` in the user PATH.
+- S2 Uninstall trusts the registry location; tests can remove a real install.
+- S3 User replacement text used as a regex replacement pattern.
+- S4 History and recordings unencrypted.
+- S5 Pipe client does not verify the server.
+- S6 Unsigned, no manifest.
+- S7 Elevated targets fail without explanation; unregistered `wren://` advertised.
+
+Installer and CLI
+- I1 Trailing backslash in `--dir`. I2 Silent uninstall reports success early; uninstaller opens the install wizard. I3 Uninstall order and rollback; foreign shortcut aborts install. I4 Setup wizard blocks, no progress, poor contrast, not DPI-aware. I5 Output name collisions and partial batches. I6 Unsanitised subtitle cues; IPC commands always exit 0.
+
+Formatter
+- F1 Selection transform fires on "list"/"bullet" anywhere. F2 Self-correction cues need no pause. F3 Greedy spoken filenames. F4 Fuzzy correction and snippet precedence; expansions re-processed. F5 "get" to "git" in prose; German "er" deleted. F6 Number, capitalisation, idiom and locale gaps.
+
+UI and UX
+- U1 Invented status and data. U2 Not responsive or DPI-aware. U3 Not accessible. U4 Lists are add-only; no per-app rules screen; history lacks search, replay, delete. U5 Disabled controls for missing features. U6 Indicator always on screen, no processing or error states. U7 One-screen "wizard"; settings opens on every launch. U8 Implementation jargon and inaccurate labels. U9 No primary action hierarchy; static tray icon; marketing page defects.
+
+Feature gaps
+- 1 Live captions. 2 Modern speech engine. 3 Start with Windows, pause, custom key. 4 Per-app rules editor, vocabulary import/export, history search. 5 More input formats. 6 Enterprise controls and packaging. 7 Typed-text fallback.

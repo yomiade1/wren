@@ -51,28 +51,28 @@ td:first-child{white-space:nowrap;font:500 12.5px var(--f-mono);color:var(--fg-3
 
 <div class="wrap">
 <nav class="toc" aria-label="Sections"><b>Wren</b>
-  <a href="#verdict">Verdict</a><a href="#runtime">Reliability bugs</a><a href="#security">Security and privacy</a><a href="#installer">Installer and CLI</a><a href="#formatter">Formatter</a><a href="#ux">UI and UX</a><a href="#gaps">Feature gaps</a><a href="#direction">Direction</a><a href="#plan">Plan</a><a href="#regress">No-regression gates</a><a href="#decide">Decisions needed</a>
+  <a href="#verdict">Verdict</a><a href="#runtime">Reliability bugs</a><a href="#security">Security and privacy</a><a href="#installer">Installer and CLI</a><a href="#formatter">Formatter</a><a href="#ux">UI and UX</a><a href="#gaps">Feature gaps</a><a href="#direction">Rust direction</a><a href="#plan">Plan</a><a href="#regress">Nothing lost</a><a href="#decide">Decisions needed</a>
 </nav>
 <main>
-<h1>Wren for Windows: code review and upgrade plan</h1>
+<h1>Wren for Windows: code review and Rust rewrite plan</h1>
 <p class="lede">Scope: the shipped C# runtime in <code>native-win/</code> (about 5,700 lines), its tests and build scripts, with a lighter pass over the unshipped <code>crates/</code>, <code>ui/</code> and <code>marketing/</code> prototypes. Reviewed 28 November 2026 at commit <code>0a8c50a</code>.</p>
 <div class="box"><p><b>How to read this.</b> This is a static review. The container is Linux, so nothing was compiled or run; every finding comes from reading the code, and the ones that depend on Windows behaviour I could not observe are marked <span class="s l">unverified</span>. Line numbers refer to the current files.</p></div>
 
 <h2 id="verdict">Verdict</h2>
 <p>The storage, IPC and installer layers are careful: atomic writes, bounded inputs, current-user pipe ACLs, rollback. The dictation path and the interface are where the product falls short of “reliable” and “premium”. No critical security hole was found. The main risks are a shortcut that can stop working, text that fails to insert in common situations, and a UI that shows invented status and data.</p>
 <div class="kpis"><div><b>0</b><span>critical</span></div><div><b>21</b><span>high</span></div><div><b>25</b><span>medium</span></div><div><b>20+</b><span>low, grouped into 4 rows</span></div><div><b>13 → 7</b><span>pages in the proposed UI</span></div></div>
-<p><b>Recommendation: a new UI direction on a new UI framework, with the existing core kept.</b> The current screens are hand-positioned WinForms at fixed pixel sizes. That approach cannot deliver resizing, DPI scaling, screen-reader support or theming without rewriting every page anyway, so the rewrite should land on WPF, which ships in the same .NET Framework the build already targets. The prototype shows the proposed result.</p>
+<p><b>Decision: rebuild in Rust with the new interface.</b> The app is unreleased, so there is no migration cost. The findings below become the acceptance criteria for the rewrite, and the C# code becomes the behaviour reference. The prototype shows the target interface.</p>
 
 <h2 id="runtime">Reliability and correctness</h2>
-<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>What the user sees</th><th>Fix</th></tr></thead><tbody>
+<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>What the user sees</th><th>In the rewrite</th></tr></thead><tbody>
 <tr><td>R1</td><td><span class="s h">High</span></td><td>The keyboard hook runs on the UI thread, which also does slow work: building a speech recogniser on every start (<code>Program.cs:344</code>), UI Automation calls, file saves. Windows silently removes a low-level hook whose thread is too slow. The hook’s install result is never checked (<code>:253</code>). <span class="s l">unverified</span></td><td>The shortcut stops working until Wren is restarted, with no message.</td><td>Dedicated hook thread with its own message loop; check and report install failure; watchdog that re-installs.</td></tr>
 <tr><td>R2</td><td><span class="s h">High</span></td><td>The trigger key is observed but not swallowed (<code>Program.cs:312</code>). Right Alt is AltGr on many layouts and focuses menu bars on release; Right Win opens Start; Caps Lock toggles caps.</td><td>Dictation starts while typing <code>@</code> or <code>€</code>; focus jumps to a menu, then the paste is refused as “focus changed”.</td><td>Swallow the configured key while it is the shortcut; default to Right Ctrl; warn on Right Alt.</td></tr>
 <tr><td>R3</td><td><span class="s h">High</span></td><td>Settings offers <code>F23</code>, the hook compares against <code>"F23 (Copilot)"</code> (<code>Program.cs:322</code>, <code>Settings…cs:711</code>).</td><td>Choosing F23 silently keeps Right Alt.</td><td>One enum for keys, used by both sides; test.</td></tr>
-<tr><td>R4</td><td><span class="s h">High</span></td><td>Embedded fonts are loaded with <code>AddMemoryFont</code> and the memory is freed immediately (<code>CoreModels.cs:80-88</code>). GDI+ requires it to stay allocated. Standard controls also cannot use memory fonts with GDI text rendering.</td><td>Intermittent garbled text or crashes; Geist and DM Serif mostly not shown at all.</td><td>Keep the buffer alive and also register with <code>AddFontMemResourceEx</code>; in WPF, load fonts from resources.</td></tr>
+<tr><td>R4</td><td><span class="s h">High</span></td><td>Embedded fonts are loaded with <code>AddMemoryFont</code> and the memory is freed immediately (<code>CoreModels.cs:80-88</code>). GDI+ requires it to stay allocated. Standard controls also cannot use memory fonts with GDI text rendering.</td><td>Intermittent garbled text or crashes; Geist and DM Serif mostly not shown at all.</td><td>Bundle the fonts with the web front end.</td></tr>
 <tr><td>R5</td><td><span class="s h">High</span></td><td>Before pasting, every clipboard format is copied; any unreadable format aborts the insertion (<code>NativeServices.cs:315-318</code>). <span class="s l">unverified</span></td><td>After copying from Excel or similar, dictation fails with <code>CLIPBOARD_UNAVAILABLE</code>.</td><td>Skip formats that cannot be read, or fall back to typing the text with <code>SendInput</code>.</td></tr>
 <tr><td>R6</td><td><span class="s h">High</span></td><td>Paste sends Ctrl+V with the legacy <code>keybd_event</code> and does not wait for the user’s own modifiers to be released (<code>NativeServices.cs:344-357</code>). A locked session is ended by pressing the trigger.</td><td>With Right Alt still down, the app receives Ctrl+Alt+V (Paste Special in Office).</td><td><code>SendInput</code>; wait for modifiers up; release them synthetically if needed.</td></tr>
 <tr><td>R7</td><td><span class="s h">High</span></td><td>“Paste” from the tray flyout captures the foreground window after the flyout itself took focus (<code>Program.cs:157-161</code>).</td><td>Paste from history goes nowhere or fails verification.</td><td>Track the last non-Wren foreground window and target that.</td></tr>
-<tr><td>R8</td><td><span class="s h">High</span></td><td>Add buttons re-render a page without clearing it (<code>Settings…cs:402, 553, 580, 627, 665, 1004</code>). New controls are added behind the old ones.</td><td>Adding a term, replacement or snippet appears to do nothing until you change page.</td><td>Disappears with the rewrite; interim fix is to call <code>RenderActivePage()</code>.</td></tr>
+<tr><td>R8</td><td><span class="s h">High</span></td><td>Add buttons re-render a page without clearing it (<code>Settings…cs:402, 553, 580, 627, 665, 1004</code>). New controls are added behind the old ones.</td><td>Adding a term, replacement or snippet appears to do nothing until you change page.</td><td>Disappears with the rewrite.</td></tr>
 <tr><td>R9</td><td><span class="s h">High</span></td><td><code>Controls.Clear()</code> never disposes (<code>Settings…cs:112, 255</code>), fonts are created per control and never freed, and History builds five controls per record with no paging (<code>:1016</code>).</td><td>Handle and memory growth in a long-running tray app; History page hangs or crashes with a large history.</td><td>Virtualised list; dispose; shared font cache.</td></tr>
 <tr><td>R10</td><td><span class="s h">High</span></td><td>Errors on the dictation path are modal message boxes with internal codes (<code>Program.cs:25, 380</code>). A stray tap produces “NO_SPEECH”. Each box takes focus from the target app.</td><td>Interruptions; the next paste then fails because focus moved.</td><td>Report in the indicator, without activation, with a next step.</td></tr>
 <tr><td>R11</td><td><span class="s h">High</span></td><td>Corrupt or out-of-range settings throw from the constructor (<code>Program.cs:122</code>, <code>CoreModels.cs:346-359</code>).</td><td>Wren will not start at all; the only remedy is hand-editing JSON.</td><td>Start with defaults, keep the bad file, offer “restore backup / reset” in the UI. Clamp ranges instead of rejecting the file.</td></tr>
@@ -91,7 +91,7 @@ td:first-child{white-space:nowrap;font:500 12.5px var(--f-mono);color:var(--fg-3
 
 <h2 id="security">Security and privacy</h2>
 <p>Nothing here lets another user or a remote party take control. These are hardening items for an enterprise deployment.</p>
-<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>Fix</th></tr></thead><tbody>
+<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>In the rewrite</th></tr></thead><tbody>
 <tr><td>S1</td><td><span class="s h">High</span></td><td>Installer rewrites the user PATH through an API that expands variables, so entries such as <code>%JAVA_HOME%\bin</code> are permanently flattened on install, rollback and uninstall (<code>SetupInstaller.cs:202-206, 291</code>).</td><td>Read and write <code>HKCU\Environment</code> without expansion, preserving the value type.</td></tr>
 <tr><td>S2</td><td><span class="s h">High</span></td><td>Uninstall without <code>--dir</code> trusts the registry’s install location before its own folder; the test suite’s uninstall step can therefore remove a developer’s real installation (<code>SetupInstaller.cs:63-66</code>, <code>test.ps1:55</code>).</td><td>Prefer the executable’s own directory; pass <code>--dir</code> in tests.</td></tr>
 <tr><td>S3</td><td><span class="s h">High</span></td><td>User-supplied replacement and snippet text is used as a regex replacement pattern (<code>FormattingEngine.cs:114, 282</code>). Not exploitable, but <code>$0.99</code> or <code>$_</code> in a snippet inserts the wrong text.</td><td>Use a match evaluator.</td></tr>
@@ -102,11 +102,11 @@ td:first-child{white-space:nowrap;font:500 12.5px var(--f-mono);color:var(--fg-3
 </tbody></table></div>
 
 <h2 id="installer">Installer and CLI</h2>
-<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>Fix</th></tr></thead><tbody>
+<div class="tw"><table><thead><tr><th>ID</th><th>Sev</th><th>Finding</th><th>In the rewrite</th></tr></thead><tbody>
 <tr><td>I1</td><td><span class="s m">Med</span></td><td>A trailing backslash in <code>--dir</code> breaks self-uninstall and later upgrade checks (<code>SetupInstaller.cs:84, 139, 294</code>).</td><td>Normalise the path once.</td></tr>
 <tr><td>I2</td><td><span class="s m">Med</span></td><td>Silent uninstall returns success before the helper has run; the helper copy in the temp folder is never removed (<code>:86-90</code>). Double-clicking <code>Uninstall-Wren.exe</code> opens the install wizard.</td><td>Wait and propagate the exit code; default to uninstall by file name.</td></tr>
 <tr><td>I3</td><td><span class="s m">Med</span></td><td>Uninstall removes files before integrations and has no rollback; a null shell type can leave it half-removed (<code>:286-304, 372</code>). A foreign desktop shortcut aborts the whole install with a misleading message (<code>:409-418</code>).</td><td>Integrations first; null checks; skip or rename the shortcut.</td></tr>
-<tr><td>I4</td><td><span class="s m">Med</span></td><td>The setup wizard installs on the UI thread, with no progress, cancel, default button or finish page; fixed colours with about 3.4:1 contrast on the main button; not DPI-aware.</td><td>Rebuild alongside the app UI; offer silent MSI or MSIX for IT deployment.</td></tr>
+<tr><td>I4</td><td><span class="s m">Med</span></td><td>The setup wizard installs on the UI thread, with no progress, cancel, default button or finish page; fixed colours with about 3.4:1 contrast on the main button; not DPI-aware.</td><td>Replaced by the bundler installer and an MSI.</td></tr>
 <tr><td>I5</td><td><span class="s m">Med</span></td><td>CLI output names collide with user files (<code>notes.wav --md --force</code> twice destroys an existing <code>notes.md</code>) (<code>CliProgram.cs:150-155, 229</code>). A failed batch leaves partial output that blocks the retry.</td><td>Stage outputs, commit at the end; never overwrite an existing backup.</td></tr>
 <tr><td>I6</td><td><span class="s m">Med</span></td><td>Subtitle cues are written raw: a “new paragraph” inside a cue splits it; <code>&lt;</code>, <code>&amp;</code> and <code>--&gt;</code> are not escaped in WebVTT (<code>:234-259</code>). IPC commands always exit 0 (<code>:64-73</code>).</td><td>Sanitise cues; map replies to exit codes.</td></tr>
 </tbody></table></div>
@@ -146,39 +146,52 @@ td:first-child{white-space:nowrap;font:500 12.5px var(--f-mono);color:var(--fg-3
 <li><b>Type-instead-of-paste fallback</b> so dictation still works where the destination cannot be verified or the clipboard is busy.</li>
 </ol>
 
-<h2 id="direction">Recommended direction</h2>
+<h2 id="direction">Direction: rebuild in Rust</h2>
+<p>Wren has not been released, so there is nothing to migrate and nobody waiting on a fix release. The decision is to rebuild the whole product in Rust with the new interface, and use the C# app only as a behaviour reference. The working plan that new sessions follow is <code>docs/rewrite/PLAN.md</code>; this section summarises it.</p>
 <h3>Design</h3>
-<p>Keep the brand (the bird, rose and amber, DM Serif for the name, Geist for text). Change the temperament: neutral surfaces, the accent reserved for the one primary action and the live recording signal, Windows light, dark and high-contrast themes. Structure follows what people do rather than how the code is split: Home, Dictation, Formatting, Vocabulary, Transcribe a file, History, Settings.</p>
-<h3>Technology</h3>
-<p>Move the windows to <b>WPF on .NET Framework 4.8</b> and keep everything below the UI. WPF is already present wherever the app runs, the build already references its assemblies, and it provides layout that reflows, per-monitor DPI, UI Automation for every control, theming and vector rendering. Screens can be loaded from embedded XAML, so the single-<code>csc</code> build with no package downloads stays intact. WinUI 3 on modern .NET would look slightly more native but adds a runtime to ship and a new toolchain; I would not take that on in the same release.</p>
+<p>Keep the brand (the bird, rose and amber, DM Serif for the name, Geist for text). Change the temperament: neutral surfaces, the accent reserved for the one primary action and the live recording signal, Windows light, dark and high-contrast themes. Seven pages: Home, Dictation, Formatting, Vocabulary, Transcribe a file, History, Settings. The prototype is the source of truth for layout, copy and states.</p>
+<h3>Architecture</h3>
+<div class="tw"><table><thead><tr><th>Part</th><th>Choice</th><th>Why</th></tr></thead><tbody>
+<tr><td>UI</td><td>Tauri 2, HTML/CSS/TypeScript</td><td>The prototype carries over directly; reflow, theming and accessibility come from the web platform; tray, single instance, bundler and updater are built in.</td></tr>
+<tr><td>Core</td><td>Rust workspace of small crates</td><td>Text rules, storage and the dictation state machine are platform-neutral and fully testable; Windows calls sit behind traits.</td></tr>
+<tr><td>Session</td><td>One state machine</td><td>Idle, listening, locked, transcribing, review, inserting, done or failed. Indicator, tray, flyout and CLI all render the same state.</td></tr>
+<tr><td>Threads</td><td>Hook, audio and engine each on their own</td><td>The shortcut cannot be starved by slow work (R1).</td></tr>
+<tr><td>Speech</td><td>Engine interface; engine chosen by a measured spike</td><td>Recognition quality is the main reason to rewrite. Accuracy, latency, memory, model size and licence are compared before committing.</td></tr>
+<tr><td>Storage</td><td>SQLite for history, one JSON file for settings</td><td>Search, paging and per-item delete; settings stay readable.</td></tr>
+<tr><td>Installer</td><td>Tauri bundler (per-user installer plus MSI)</td><td>Replaces the hand-written installer and its findings.</td></tr>
+</tbody></table></div>
 
 <h2 id="plan">Plan</h2>
+<p class="muted">Each milestone is written to be picked up in a fresh session. Sizes are rough guesses from reading the code.</p>
 <div>
-<div class="ph"><b>Phase 0<small>about 1 week</small></b><div><p><b>Safety net.</b> Formatter corpus (300+ cases, current behaviour recorded first). Characterisation tests for settings, history and CLI. Log file, version constant, manifest. Fix S2 so the tests cannot touch a real installation. Nothing user-visible changes.</p></div></div>
-<div class="ph"><b>Phase 1<small>2 to 3 weeks</small></b><div><p><b>Make dictation dependable.</b> R1 to R7, R10 to R16, S1, S3, F1 to F3. Hook thread and key swallowing, robust paste with typing fallback, device handling, settings recovery, non-modal errors. Ships as 1.8 on the current UI, so the fixes are not held back by the redesign.</p></div></div>
-<div class="ph"><b>Phase 2<small>3 to 4 weeks</small></b><div><p><b>New interface.</b> WPF shell, the seven pages, indicator, flyout, first-run setup and the installer wizard, built to the prototype. Accessibility pass with Narrator and keyboard only, at 100% to 250% scaling and in high contrast. Old WinForms windows remain behind a flag until parity is signed off, then are deleted.</p></div></div>
-<div class="ph"><b>Phase 3<small>2 to 3 weeks</small></b><div><p><b>Capability.</b> Streaming recognition with live captions, start with Windows, pause, custom key, more file formats, history store, optional encryption, remaining formatter and CLI items.</p></div></div>
-<div class="ph"><b>Phase 4<small>ongoing</small></b><div><p><b>Enterprise.</b> Signed releases, MSI or MSIX, policy settings, update channel, and a modern speech engine as an opt-in.</p></div></div>
+<div class="ph"><b>M0<small>Foundations</small></b><div><p>Move the C# app to <code>legacy/</code>. Restructure the workspace, scaffold the Tauri app with the prototype’s tokens, logging, errors, one version, DPI manifest. CI on Windows and Linux. Two spikes: which speech engine, and how to build a non-activating indicator window that screen readers can still read.</p></div></div>
+<div class="ph"><b>M1<small>Text and data</small></b><div><p>A 300-case formatter corpus first, then the formatter with F1 to F6 fixed. Settings, vocabulary and history storage with recovery, retention and optional encryption. Export writers. All testable on Linux.</p></div></div>
+<div class="ph"><b>M2<small>Audio and speech</small></b><div><p>WASAPI capture by device ID with clean recovery from unplugging. The chosen engine with live partial results. File transcription for WAV, MP3, M4A and MP4 audio.</p></div></div>
+<div class="ph"><b>M3<small>Shortcut and insertion</small></b><div><p>Hook thread that swallows the key, with a watchdog. The session state machine. Target capture, paste that waits for modifiers, tolerant clipboard handling, typed-text fallback. Text is never lost.</p></div></div>
+<div class="ph"><b>M4<small>Indicator</small></b><div><p>All nine states from the prototype, on the monitor in use, readable by Narrator, with a review editor that takes and returns focus.</p></div></div>
+<div class="ph"><b>M5<small>App, tray, setup</small></b><div><p>The seven pages wired to real data, stateful tray icon and flyout, five-step first-run setup, start with Windows, live health checks. Accessibility pass.</p></div></div>
+<div class="ph"><b>M6<small>CLI and IPC</small></b><div><p>Command-line tool, current-user named pipe with server verification, honest exit codes, Explorer “Transcribe with Wren”.</p></div></div>
+<div class="ph"><b>M7<small>Packaging</small></b><div><p>Installer and MSI, PATH handled without damaging existing entries, signing in CI, update check.</p></div></div>
+<div class="ph"><b>M8<small>Release</small></b><div><p>Hardware and app matrix, performance budgets, 8-hour soak, security pass, delete <code>legacy/</code>, rewrite the README, tag 2.0.0.</p></div></div>
 </div>
-<p class="muted">Durations assume one engineer and are estimates from reading the code, not from a measured velocity.</p>
+<p>M2 and M3 can run in parallel after M1. M5 can start against fakes once M1 is done.</p>
 
-<h2 id="regress">How regressions are prevented</h2>
+<h2 id="regress">How nothing gets lost</h2>
 <ul>
-<li><b>Record before changing.</b> Each area gets tests that pin today’s correct behaviour before its code is touched. Intentional changes are reviewed as test diffs.</li>
-<li><b>Settings and history files stay compatible.</b> Same locations and field names; new fields are additive; a migration test loads files written by 1.7.5.</li>
-<li><b>CLI and IPC contracts are frozen</b> (commands, replies, exit codes except I6, which is called out in release notes).</li>
-<li><b>Old and new UI run side by side</b> during Phase 2, with a parity checklist per page.</li>
-<li><b>Manual matrix on real hardware</b> before each release, extending <code>docs/validation.md</code>: Windows 10 and 11, two keyboard layouts including one with AltGr, USB and Bluetooth microphones, two monitors at different scaling, Office, a browser, a terminal, an elevated window.</li>
-<li><b>CI</b> keeps running <code>test.ps1</code> on every push and adds the formatter corpus and UI automation smoke tests.</li>
+<li><b>A must-keep list.</b> The plan lists every behaviour the C# build gets right (password-field refusal, clipboard-history exclusion, atomic writes, bounded inputs, cancellation everywhere, pipe restrictions, strict CLI). Each needs a passing test before release.</li>
+<li><b>Every finding has an owner.</b> Each ID above is assigned to a milestone and must be closed with a test or a written manual check.</li>
+<li><b>Tests before code</b> for the formatter and the state machine.</li>
+<li><b>Honest verification.</b> Cloud sessions run on Linux. They can fully test M1 and the state machine; everything involving a microphone, the keyboard hook, focus, the clipboard or a display is verified by Windows CI plus a manual checklist that you run on a PC. Attaching your Windows machine to a session removes most of that limit.</li>
 </ul>
 
 <h2 id="decide">Decisions needed from you</h2>
 <ol>
-<li><b>Direction.</b> Approve the prototype’s structure and look, or say what to change.</li>
-<li><b>Framework.</b> WPF on .NET Framework 4.8 (recommended) or WinUI 3 on modern .NET.</li>
-<li><b>Order.</b> Ship the reliability fixes first as 1.8 on the current UI (recommended), or hold everything for 2.0.</li>
-<li><b>Default key.</b> Change the default from Right Alt to Right Ctrl for new installs; existing users keep theirs.</li>
-<li><b>Prototypes in the repo.</b> <code>crates/</code>, <code>ui/</code> and <code>marketing.html</code> describe features the product does not have. Archive them on a branch, or keep them.</li>
+<li><b>UI shell.</b> Tauri 2 (recommended).</li>
+<li><b>Speech engine and model delivery.</b> Decided after the M0 spike. I lean towards bundling one small model so dictation works offline on first run, with larger models as an optional download.</li>
+<li><b>Windows Speech as a fallback engine.</b> Recommended no, unless the spike shows the bundled model is too slow on low-end PCs.</li>
+<li><b>Updates.</b> Signed in-app update check that policy can disable (recommended).</li>
+<li><b>Minimum OS.</b> Windows 10 22H2 and Windows 11, x64; ARM64 after 2.0.</li>
+<li><b>Marketing page.</b> Keep <code>marketing/</code> and fix it at release; remove the old <code>marketing.html</code>.</li>
 </ol>
 </main>
 </div>
