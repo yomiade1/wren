@@ -4,10 +4,12 @@
 mod error;
 mod logging;
 mod paths;
+mod transcript;
 
 pub use error::WrenError;
 pub use logging::{init_logging, LogGuard, LOG_FILTER_ENV};
 pub use paths::{split_data_dir_arg, DataDir, DATA_DIR_FLAG};
+pub use transcript::TranscriptSegment;
 
 /// The product version. Comes from `[workspace.package] version` in the root `Cargo.toml`,
 /// which is the only place the version is typed.

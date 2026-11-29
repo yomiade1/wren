@@ -35,6 +35,26 @@ pub enum WrenError {
     #[error("window failed: {reason}")]
     WindowFailed { reason: String },
 
+    /// The history database could not be opened, read or written.
+    #[error("history at {path:?} failed: {reason}")]
+    HistoryFailed { path: PathBuf, reason: String },
+
+    /// Encrypted history or recordings could not be unlocked or protected.
+    #[error("protected data at {path:?} unavailable: {reason}")]
+    DataLocked { path: PathBuf, reason: String },
+
+    /// A folder Wren would delete from is a link or junction to somewhere else.
+    #[error("{path:?} is a link, junction or other reparse point")]
+    UnsafeFolder { path: PathBuf },
+
+    /// A data file was written by a newer version of Wren.
+    #[error("{path:?} has data version {found}; this build supports up to {supported}")]
+    NewerData {
+        path: PathBuf,
+        found: u32,
+        supported: u32,
+    },
+
     /// Any other file-system failure, with what Wren was doing at the time.
     #[error("{context} failed for {path:?}: {source}")]
     Io {
@@ -54,6 +74,10 @@ impl WrenError {
             Self::InvalidArgument { .. } => "invalid_argument",
             Self::LoggingUnavailable { .. } => "logging_unavailable",
             Self::WindowFailed { .. } => "window_failed",
+            Self::HistoryFailed { .. } => "history_failed",
+            Self::DataLocked { .. } => "data_locked",
+            Self::UnsafeFolder { .. } => "unsafe_folder",
+            Self::NewerData { .. } => "newer_data",
             Self::Io { .. } => "io",
         }
     }
@@ -70,6 +94,19 @@ impl WrenError {
             Self::InvalidArgument { argument, reason } => format!("{argument}: {reason}"),
             Self::LoggingUnavailable { .. } => "Wren couldn't start its log file.".to_owned(),
             Self::WindowFailed { .. } => "Wren's window couldn't open.".to_owned(),
+            Self::HistoryFailed { .. } => {
+                "Wren couldn't read or save your dictation history.".to_owned()
+            }
+            Self::DataLocked { .. } => {
+                "Wren can't unlock your encrypted history and recordings.".to_owned()
+            }
+            Self::UnsafeFolder { path } => format!(
+                "Wren won't delete anything in {} because it is a link to another folder.",
+                path.display()
+            ),
+            Self::NewerData { .. } => {
+                "Your Wren data was saved by a newer version of Wren.".to_owned()
+            }
             Self::Io { path, .. } => format!("Wren couldn't read or write {}.", path.display()),
         }
     }
@@ -89,6 +126,18 @@ impl WrenError {
             }
             Self::WindowFailed { .. } => {
                 "Make sure the Microsoft Edge WebView2 Runtime is installed, then start Wren again."
+            }
+            Self::HistoryFailed { .. } => {
+                "Check that the disk isn't full and that you can write to the data folder, then start Wren again."
+            }
+            Self::DataLocked { .. } => {
+                "They were encrypted by another Windows account or on another PC. Sign in with that account, or clear history in Settings to start again."
+            }
+            Self::UnsafeFolder { .. } => {
+                "Replace the link with an ordinary folder, or start Wren with --data-dir and another folder."
+            }
+            Self::NewerData { .. } => {
+                "Update Wren, or start it with --data-dir and an empty folder."
             }
             Self::Io { .. } => {
                 "Check that the file isn't open elsewhere and that you can write to its folder."
@@ -121,6 +170,22 @@ mod tests {
             },
             WrenError::WindowFailed {
                 reason: "webview".into(),
+            },
+            WrenError::HistoryFailed {
+                path: "C:/x".into(),
+                reason: "disk full".into(),
+            },
+            WrenError::DataLocked {
+                path: "C:/x".into(),
+                reason: "wrong account".into(),
+            },
+            WrenError::UnsafeFolder {
+                path: "C:/x".into(),
+            },
+            WrenError::NewerData {
+                path: "C:/x".into(),
+                found: 9,
+                supported: 1,
             },
             WrenError::Io {
                 context: "write settings",

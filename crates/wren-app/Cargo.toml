@@ -21,6 +21,17 @@ wren-core.workspace = true
 tauri = { workspace = true, features = [] }
 tracing.workspace = true
 
+# DPAPI key protection for the store (src/dpapi.rs).
+[target.'cfg(windows)'.dependencies]
+wren-store.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true
 

@@ -22,6 +22,9 @@ Recorded 2026-11-28 on the owner's Windows PC, where M0 was built and run. Versi
 | windows (crate) | 0.62.2 | `Cargo.toml` |
 | thiserror, tracing, tracing-subscriber, tracing-appender | 2.0.21, 0.1.44, 0.3.23, 0.2.5 | `Cargo.toml` |
 | serde, regex, tempfile | 1.0.229, 1.13.2, 3.27.0 | `Cargo.toml` |
+| serde_json | 1.0.154 | `Cargo.toml` (M1: settings file, corpus, JSON export) |
+| rusqlite | 0.43.0, `bundled` | `Cargo.toml` (M1: history). Compiles SQLite from source, so a C compiler is needed on every build machine; MSVC Build Tools cover Windows. |
+| chacha20poly1305, getrandom | 0.11.0, 0.4.3 | `Cargo.toml` (M1: optional encryption of history and recordings) |
 
 `Cargo.lock` and `ui/package-lock.json` are committed. GitHub Actions are pinned by commit SHA in `.github/workflows/ci.yml`.
 
