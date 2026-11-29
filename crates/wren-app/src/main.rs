@@ -4,6 +4,11 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// Used by the store once the app opens it (M5); until then only its tests call it.
+#[cfg(windows)]
+#[cfg_attr(not(test), allow(dead_code))]
+mod dpapi;
+
 use std::process::ExitCode;
 
 use wren_core::{init_logging, split_data_dir_arg, DataDir, WrenError};
