@@ -1,6 +1,6 @@
 # Decision: speech engine (M0 Spike A)
 
-Date: 2026-11-28. Status: **recommendation written; waiting for the owner's pick** (D2).
+Date: 2026-11-28. Status: **decided by the owner on 2026-11-28** (D2): sherpa-onnx, with Parakeet TDT 110M int8 bundled and Parakeet TDT 0.6B v2 (English) and v3 (multilingual) as optional downloads. No Windows Speech fallback (D3).
 
 ## Recommendation
 
