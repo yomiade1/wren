@@ -1,0 +1,66 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows (full workspace and app build)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install UI dependencies
+        run: npm ci --prefix ui
+      - name: Build UI
+        run: npm --prefix ui run build
+      - name: cargo fmt
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: cargo test
+        run: cargo test --workspace --locked
+      - name: Tauri build (NSIS)
+        run: npm --prefix ui run tauri -- build --bundles nsis --ci
+      - name: Check version resource and manifest
+        shell: pwsh
+        run: |
+          $exe = 'target/release/wren.exe'
+          $info = (Get-Item $exe).VersionInfo
+          $expected = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'wren-app').version
+          if ($info.ProductVersion -ne $expected) { throw "ProductVersion '$($info.ProductVersion)' != '$expected'" }
+          $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($exe))
+          if (-not $text.Contains('PerMonitorV2</dpiAwareness>')) { throw 'PerMonitorV2 manifest missing' }
+          "wren.exe ${expected}: version resource and manifest OK"
+
+  linux:
+    name: Linux (platform-neutral crates)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Without -p or --workspace, cargo uses default-members in Cargo.toml: the crates that must
+      # build on Linux (wren-core, wren-formatter, wren-store, wren-session, wren-speech).
+      - name: cargo clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: cargo test
+        run: cargo test --locked

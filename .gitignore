@@ -7,3 +7,4 @@ node_modules/
 *.exe
 *.pdb
 *.tmp
+crates/wren-app/gen/

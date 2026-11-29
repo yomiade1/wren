@@ -1,10 +1,14 @@
 {
-  "name": "wren-windows-ui",
-  "version": "1.7.5",
+  "name": "wren-ui",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/build-ui.mjs",
-    "test": "powershell -NoProfile -ExecutionPolicy Bypass -File ../test.ps1"
+    "build": "tsc -p . && node scripts/build.mjs",
+    "check": "tsc -p . --noEmit",
+    "tauri": "node scripts/tauri.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "typescript": "7.0.2"
   }
 }

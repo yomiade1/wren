@@ -1,0 +1,12 @@
+[package]
+name = "wren-session"
+description = "Dictation state machine; the only place that sequences hook, audio, engine, format and insert."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1,7 +1,0 @@
-[package]
-name = "wren-workspace"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-serde.workspace = true

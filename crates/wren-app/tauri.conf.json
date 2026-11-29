@@ -1,70 +1,50 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Wren",
-  "version": "1.7.5",
+  "mainBinaryName": "wren",
   "identifier": "com.forestudio.Wren",
   "build": {
-    "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build",
-    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run build",
     "frontendDist": "../../ui/dist"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
-        "label": "settings",
+        "label": "main",
         "title": "Wren",
-        "width": 1020,
+        "width": 1040,
         "height": 720,
-        "minWidth": 880,
-        "minHeight": 600,
-        "resizable": true,
-        "decorations": true,
-        "center": true
-      },
-      {
-        "label": "hud",
-        "title": "Wren Recording HUD",
-        "width": 420,
-        "height": 110,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "focus": false,
-        "visible": false
-      },
-      {
-        "label": "panel",
-        "title": "Wren Panel",
-        "width": 360,
-        "height": 500,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "visible": false
-      },
-      {
-        "label": "toast",
-        "title": "Wren Dictionary Suggestion",
-        "width": 340,
-        "height": 96,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "focus": false,
-        "visible": false
+        "minWidth": 640,
+        "minHeight": 480,
+        "center": true,
+        "resizable": true
       }
-    ]
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self'",
+        "font-src": "'self'",
+        "img-src": "'self' data:",
+        "connect-src": "ipc: http://ipc.localhost",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'"
+      },
+      "freezePrototype": true
+    }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
-    "icon": [
-      "../../ui/assets/AppIcon.ico",
-      "../../ui/assets/AppIcon.png"
-    ]
+    "targets": ["nsis"],
+    "publisher": "The Wren authors",
+    "icon": ["../../assets/AppIcon.ico", "../../assets/AppIcon.png"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installMode": "currentUser" }
+    }
   }
 }

@@ -3,43 +3,57 @@ resolver = "2"
 members = [
     "crates/wren-core",
     "crates/wren-formatter",
+    "crates/wren-store",
+    "crates/wren-session",
+    "crates/wren-speech",
     "crates/wren-audio",
     "crates/wren-input",
-    "crates/wren-uia",
-    "crates/wren-workspace",
-    "crates/wren-inference",
+    "crates/wren-insert",
+    "crates/wren-hud",
+    "crates/wren-ipc",
     "crates/wren-cli",
     "crates/wren-app",
 ]
+# Crates that must build and test on Linux (see docs/rewrite/PLAN.md section 3).
+# CI's Linux job builds exactly this list.
+default-members = [
+    "crates/wren-core",
+    "crates/wren-formatter",
+    "crates/wren-store",
+    "crates/wren-session",
+    "crates/wren-speech",
+]
 
 [workspace.package]
-version = "1.7.5"
+# The only place the version is typed. Tauri, the CLI and the UI read it from here.
+version = "2.0.0-alpha.1"
 edition = "2021"
-authors = ["Wren Windows Clone"]
+rust-version = "1.92"
+authors = ["The Wren authors"]
 license = "Proprietary"
+publish = false
 
 [workspace.dependencies]
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-regex = "1.10"
-once_cell = "1.19"
-chrono = { version = "0.4", features = ["serde"] }
-uuid = { version = "1.8", features = ["v4", "serde"] }
-sha2 = "0.10"
-ed25519-dalek = "2.1"
-thiserror = "1.0"
-tokio = { version = "1.38", features = ["full"] }
-windows = { version = "0.58", features = [
-    "Win32_Foundation",
-    "Win32_UI_WindowsAndMessaging",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_Accessibility",
-    "Win32_System_DataExchange",
-    "Win32_System_Memory",
-    "Win32_System_Threading",
-    "Win32_System_ProcessStatus",
-    "Win32_Media_Audio",
-    "Win32_Media_Audio_Endpoints",
-    "Win32_System_Com",
-    "Media_Control",
-] }
+wren-core = { path = "crates/wren-core" }
+
+serde = { version = "1.0.229", features = ["derive"] }
+regex = "1.13.2"
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tracing-appender = "0.2.5"
+tempfile = "3.27.0"
+tauri = "2.13.0"
+tauri-build = "2.8.0"
+windows = "0.62.2"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
