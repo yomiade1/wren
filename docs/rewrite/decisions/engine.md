@@ -132,3 +132,23 @@ bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30  ggml-small.en-
 - **Pseudo-streaming** with the bundled model for live captions, and larger-chunk streaming models.
 - **Non-English accuracy** for Parakeet v3. Only English audio was used.
 - **Vosk** and **Windows Speech:** skipped. Vosk has no official Windows command-line binary to benchmark the same way, so it is unmeasured. Windows Speech is out of scope unless D3 is reopened.
+
+## M2 implementation notes (2026-11-28)
+
+What changed from the recommendation, and what was measured with the Rust crate on the same PC.
+
+- **Linked as DLLs, not statically.** `sherpa-onnx` 2.0.3 uses the `shared` feature (archive `sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-lib.tar.bz2`, SHA-256 `61a0b037…95e7fb`, pinned in `scripts/fetch-deps.ps1`). The static archive was built with a newer MSVC STL than the documented toolchain (VS 2019 Build Tools, MSVC 14.29) and fails to link (unresolved `__std_find_trivial_4` and similar). It is also built with the static C runtime (`/MT`) while Rust uses `/MD`. The DLLs carry their own runtime, so any MSVC links them.
+- **Ship two DLLs next to `wren.exe`:** `sherpa-onnx-c-api.dll` (5.5 MB) and `onnxruntime.dll` (17.8 MB). `sherpa-onnx-cxx-api.dll` and `onnxruntime_providers_shared.dll` are not needed for the CPU engine. They must sit in the executable's folder: Windows 11 has its own, older `C:\Windows\System32\onnxruntime.dll` (ONNX Runtime 1.17), and a process that finds that one first crashes ("requested API version [28] is not available"). The installer work (M7) must bundle both DLLs beside `wren.exe`.
+- **No unverified download at build time.** `.cargo/config.toml` sets `SHERPA_ONNX_ARCHIVE_DIR` to `.deps/dl`, where `scripts/fetch-deps.ps1` puts the archive after checking its hash. Without it the build fails instead of downloading. The library archive hash was recorded on first download from the official v2.0.3 release; the model archive hashes match the table above.
+- **Model files are verified before every load** (size, then SHA-256 of each file; `wren_speech::model`). Release build: 0.53 s to verify the bundled model, 1.1 s to load it. Both must run off the UI thread at startup.
+- **Accuracy and speed in Rust** match the spike: the sample `test_wavs/0.wav` (7.4 s) comes out word for word, as WAV or as MP3 via Media Foundation, in 0.2–0.5 s.
+- **Live captions** (gap 1) re-decode the most recent audio every 0.7 s. Cost per decode, release, 2 threads:
+
+  | Window | 2 s | 4 s | 6 s | 8 s | 10 s | 15 s |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Decode (s) | 0.057 | 0.104 | 0.152 | 0.200 | 0.248 | 0.384 |
+
+  The default window is 6 s (about 0.15 s of work every 0.7 s while someone speaks); the interval backs off to twice the decode time on slower PCs. Measure with `wren-speech-tool live-cost <wav>`.
+- **Long audio** is cut at the quietest 300 ms between 8 and 25 s and decoded piece by piece, for dictations up to the 10-minute cap and for files.
+- **Paths:** a model folder under a non-ASCII path (`Jörg ü 録音`) loads correctly.
+- Still not measured: a real voice, a low-end PC (D3), GPU providers.

@@ -55,6 +55,58 @@ pub enum WrenError {
         supported: u32,
     },
 
+    /// No microphone could be opened: none is connected, or Windows refused to start it.
+    #[error("microphone unavailable: {reason}")]
+    MicrophoneUnavailable { reason: String },
+
+    /// The microphone chosen in settings is not connected (or no longer exists).
+    #[error("microphone {id:?} not found")]
+    MicrophoneMissing { id: String },
+
+    /// Windows privacy settings block desktop apps from using the microphone.
+    #[error("microphone access denied by Windows privacy settings")]
+    MicrophoneBlocked,
+
+    /// The microphone disappeared during a recording before any audio was captured.
+    #[error("microphone lost during recording")]
+    MicrophoneLost,
+
+    /// An audio file could not be read or decoded.
+    #[error("audio file {path:?} unreadable: {reason}")]
+    AudioUnreadable { path: PathBuf, reason: String },
+
+    /// An audio file is of a kind Wren does not open.
+    #[error("audio file {path:?} has an unsupported format")]
+    AudioFormatUnsupported { path: PathBuf },
+
+    /// An input file is bigger than Wren accepts.
+    #[error("{path:?} is larger than {limit_bytes} bytes")]
+    FileTooLarge { path: PathBuf, limit_bytes: u64 },
+
+    /// The files of a speech model are not where Wren expects them.
+    #[error("speech model {model} missing at {path:?}")]
+    ModelMissing { model: String, path: PathBuf },
+
+    /// A speech model file failed its size or SHA-256 check.
+    #[error("speech model {model} file {file} failed verification: {reason}")]
+    ModelDamaged {
+        model: String,
+        file: String,
+        reason: String,
+    },
+
+    /// The speech engine could not start or failed while recognising.
+    #[error("speech engine failed: {reason}")]
+    EngineFailed { reason: String },
+
+    /// Recognition finished but heard no words.
+    #[error("no speech recognised")]
+    NoSpeech,
+
+    /// The work was cancelled (Esc, a Cancel button, or the CLI's `cancel`).
+    #[error("cancelled")]
+    Cancelled,
+
     /// Any other file-system failure, with what Wren was doing at the time.
     #[error("{context} failed for {path:?}: {source}")]
     Io {
@@ -78,6 +130,18 @@ impl WrenError {
             Self::DataLocked { .. } => "data_locked",
             Self::UnsafeFolder { .. } => "unsafe_folder",
             Self::NewerData { .. } => "newer_data",
+            Self::MicrophoneUnavailable { .. } => "microphone_unavailable",
+            Self::MicrophoneMissing { .. } => "microphone_missing",
+            Self::MicrophoneBlocked => "microphone_blocked",
+            Self::MicrophoneLost => "microphone_lost",
+            Self::AudioUnreadable { .. } => "audio_unreadable",
+            Self::AudioFormatUnsupported { .. } => "audio_format_unsupported",
+            Self::FileTooLarge { .. } => "file_too_large",
+            Self::ModelMissing { .. } => "model_missing",
+            Self::ModelDamaged { .. } => "model_damaged",
+            Self::EngineFailed { .. } => "engine_failed",
+            Self::NoSpeech => "no_speech",
+            Self::Cancelled => "cancelled",
             Self::Io { .. } => "io",
         }
     }
@@ -107,6 +171,32 @@ impl WrenError {
             Self::NewerData { .. } => {
                 "Your Wren data was saved by a newer version of Wren.".to_owned()
             }
+            Self::MicrophoneUnavailable { .. } => "Wren can't use a microphone.".to_owned(),
+            Self::MicrophoneMissing { .. } => {
+                "The microphone chosen in Wren isn't connected.".to_owned()
+            }
+            Self::MicrophoneBlocked => {
+                "Windows is blocking Wren from using the microphone.".to_owned()
+            }
+            Self::MicrophoneLost => {
+                "The microphone was disconnected before Wren heard anything.".to_owned()
+            }
+            Self::AudioUnreadable { path, .. } => {
+                format!("Wren couldn't read the audio in {}.", file_name(path))
+            }
+            Self::AudioFormatUnsupported { path } => {
+                format!("Wren can't open {}.", file_name(path))
+            }
+            Self::FileTooLarge { path, limit_bytes } => format!(
+                "{} is larger than the {} MB Wren accepts.",
+                file_name(path),
+                limit_bytes / (1024 * 1024)
+            ),
+            Self::ModelMissing { .. } => "Wren's speech model is missing.".to_owned(),
+            Self::ModelDamaged { .. } => "Wren's speech model is damaged.".to_owned(),
+            Self::EngineFailed { .. } => "Speech recognition stopped working.".to_owned(),
+            Self::NoSpeech => "Wren didn't hear any speech.".to_owned(),
+            Self::Cancelled => "Cancelled.".to_owned(),
             Self::Io { path, .. } => format!("Wren couldn't read or write {}.", path.display()),
         }
     }
@@ -139,11 +229,41 @@ impl WrenError {
             Self::NewerData { .. } => {
                 "Update Wren, or start it with --data-dir and an empty folder."
             }
+            Self::MicrophoneUnavailable { .. } => {
+                "Check that a microphone is connected and turned on, then try again."
+            }
+            Self::MicrophoneMissing { .. } => {
+                "Connect it, or choose another microphone in Settings."
+            }
+            Self::MicrophoneBlocked => {
+                "Turn on \"Let desktop apps access your microphone\" in Windows Settings, Privacy & security, Microphone."
+            }
+            Self::MicrophoneLost => "Reconnect the microphone, or choose another one in Settings.",
+            Self::AudioUnreadable { .. } => {
+                "Check that the file plays in another app. If it does, convert it to WAV or MP3 and try again."
+            }
+            Self::AudioFormatUnsupported { .. } => "Use a WAV, MP3, M4A or MP4 file.",
+            Self::FileTooLarge { .. } => "Split the recording into smaller files.",
+            Self::ModelMissing { .. } | Self::ModelDamaged { .. } => {
+                "Download the model again in Settings, or reinstall Wren."
+            }
+            Self::EngineFailed { .. } => "Try again. If it keeps happening, restart Wren.",
+            Self::NoSpeech => {
+                "Check that the right microphone is chosen, or that the file contains speech."
+            }
+            Self::Cancelled => "Nothing was changed.",
             Self::Io { .. } => {
                 "Check that the file isn't open elsewhere and that you can write to its folder."
             }
         }
     }
+}
+
+/// The last part of a path, for messages: a full path can reveal another user's folders.
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
 }
 
 #[cfg(test)]
@@ -187,12 +307,57 @@ mod tests {
                 found: 9,
                 supported: 1,
             },
+            WrenError::MicrophoneUnavailable {
+                reason: "no endpoint".into(),
+            },
+            WrenError::MicrophoneMissing {
+                id: "{0.0.1}".into(),
+            },
+            WrenError::MicrophoneBlocked,
+            WrenError::MicrophoneLost,
+            WrenError::AudioUnreadable {
+                path: "C:/x/talk.mp3".into(),
+                reason: "bad frame".into(),
+            },
+            WrenError::AudioFormatUnsupported {
+                path: "C:/x/talk.ogg".into(),
+            },
+            WrenError::FileTooLarge {
+                path: "C:/x/talk.wav".into(),
+                limit_bytes: 256 * 1024 * 1024,
+            },
+            WrenError::ModelMissing {
+                model: "parakeet".into(),
+                path: "C:/x".into(),
+            },
+            WrenError::ModelDamaged {
+                model: "parakeet".into(),
+                file: "encoder.onnx".into(),
+                reason: "hash".into(),
+            },
+            WrenError::EngineFailed {
+                reason: "onnx".into(),
+            },
+            WrenError::NoSpeech,
+            WrenError::Cancelled,
             WrenError::Io {
                 context: "write settings",
                 path: "C:/x".into(),
                 source: io(),
             },
         ]
+    }
+
+    #[test]
+    fn audio_file_messages_name_the_file_not_the_folder() {
+        let e = WrenError::FileTooLarge {
+            path: "C:/Users/someone/private/talk.wav".into(),
+            limit_bytes: 256 * 1024 * 1024,
+        };
+        assert_eq!(
+            e.user_message(),
+            "talk.wav is larger than the 256 MB Wren accepts."
+        );
     }
 
     #[test]

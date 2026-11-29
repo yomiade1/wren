@@ -26,6 +26,9 @@ jobs:
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Fetch speech engine and bundled model (SHA-256 pinned)
+        shell: pwsh
+        run: ./scripts/fetch-deps.ps1
       - name: Install UI dependencies
         run: npm ci --prefix ui
       - name: Build UI
@@ -33,9 +36,12 @@ jobs:
       - name: cargo fmt
         run: cargo fmt --all --check
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: cargo test
-        run: cargo test --workspace --locked
+        # --all-features builds the sherpa-onnx engine; its tests must find the model.
+        env:
+          WREN_REQUIRE_MODEL: "1"
+        run: cargo test --workspace --all-features --locked
       - name: Tauri build (NSIS)
         run: npm --prefix ui run tauri -- build --bundles nsis --ci
       - name: Check version resource and manifest
@@ -59,7 +65,8 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Without -p or --workspace, cargo uses default-members in Cargo.toml: the crates that must
-      # build on Linux (wren-core, wren-formatter, wren-store, wren-session, wren-speech).
+      # build on Linux (wren-core, wren-formatter, wren-store, wren-session, wren-speech without
+      # the sherpa engine, and wren-audio's platform-neutral parts).
       - name: cargo clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: cargo test

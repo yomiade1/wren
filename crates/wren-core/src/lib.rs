@@ -1,11 +1,13 @@
 //! Shared foundations for every Wren crate: the error type, logging, the version and
 //! data-folder resolution. Platform-neutral; builds and tests on Linux.
 
+mod cancel;
 mod error;
 mod logging;
 mod paths;
 mod transcript;
 
+pub use cancel::CancelToken;
 pub use error::WrenError;
 pub use logging::{init_logging, LogGuard, LOG_FILTER_ENV};
 pub use paths::{split_data_dir_arg, DataDir, DATA_DIR_FLAG};

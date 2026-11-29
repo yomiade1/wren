@@ -8,3 +8,4 @@ node_modules/
 *.pdb
 *.tmp
 crates/wren-app/gen/
+.deps/
