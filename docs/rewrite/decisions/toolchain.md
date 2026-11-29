@@ -25,17 +25,21 @@ Recorded 2026-11-28 on the owner's Windows PC, where M0 was built and run. Versi
 | serde_json | 1.0.154 | `Cargo.toml` (M1: settings file, corpus, JSON export) |
 | rusqlite | 0.43.0, `bundled` | `Cargo.toml` (M1: history). Compiles SQLite from source, so a C compiler is needed on every build machine; MSVC Build Tools cover Windows. |
 | chacha20poly1305, getrandom | 0.11.0, 0.4.3 | `Cargo.toml` (M1: optional encryption of history and recordings) |
+| sha2 | 0.11.2 | `Cargo.toml` (M2: model file verification) |
+| sherpa-onnx | 2.0.3, `shared` feature | `Cargo.toml` (M2: speech engine, see `engine.md`). Prebuilt library archive and models are pinned by SHA-256 in `scripts/fetch-deps.ps1`. |
+| ffmpeg | 9.0.2 | Only to regenerate the audio test fixtures (`crates/wren-audio/tests/fixtures/make-fixtures.sh`); not a build dependency. |
 
 `Cargo.lock` and `ui/package-lock.json` are committed. GitHub Actions are pinned by commit SHA in `.github/workflows/ci.yml`.
 
 ## Commands
 
 ```powershell
+powershell -File scripts\fetch-deps.ps1             # once: speech engine DLLs and bundled model, hash-checked
 npm ci --prefix ui                                  # once
 npm --prefix ui run build                           # front end -> ui/dist
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features               # --all-features includes the sherpa-onnx engine
 npm --prefix ui run tauri -- build --bundles nsis   # target/release/wren.exe and the NSIS installer
 target\release\wren.exe --data-dir D:\some\folder   # run against a throwaway data folder
 ```
