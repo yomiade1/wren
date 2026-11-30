@@ -40,6 +40,13 @@ jobs:
         run: |
           Remove-Item -Recurse -Force target/sherpa-onnx-prebuilt -ErrorAction SilentlyContinue
           cargo clean -p sherpa-onnx-sys
+      - name: Tauri's installer tools (NSIS, WiX, plugins)
+        # Downloaded by the Tauri CLI on first use and checked against its own pinned hashes
+        # every time; caching them avoids a fresh download (and its flakes) on every run.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/AppData/Local/tauri
+          key: tauri-tools-${{ hashFiles('ui/package-lock.json') }}
       - name: Install UI dependencies
         run: npm ci --prefix ui
       - name: Build UI
