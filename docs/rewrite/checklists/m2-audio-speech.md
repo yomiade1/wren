@@ -1,76 +1,307 @@
-# M2 manual checklist: audio and speech
+# Checking microphone recording and speech recognition (milestone 2)
 
-For the owner, on the Windows PC. About 20 minutes, most of it the 10-minute cap check.
-The app does not use the microphone or the engine yet (that is M3 to M5), so these checks use
-the developer tool `wren-speech-tool`.
+**Status:** not run yet. Put off on 30 November 2026; it must be done before the final
+release work (milestone 8) at the latest.
 
-## Setup (once)
+## What this is for
 
-```powershell
+Wren can now record from a microphone and turn speech into text, but the Wren app itself does
+not use this yet. Until it does, these checks use a small test program called
+`wren-speech-tool`. You type commands into PowerShell (a window where you type instructions
+instead of clicking) and it shows what it hears.
+
+The computer checked everything it can check by itself. What is left needs a person: someone to
+speak, listen, and plug and unplug things.
+
+**Time needed:** about 30 minutes. Most of that is one test that records for 10 minutes.
+
+**You will need:**
+
+- This PC, with the Wren project folder at `D:\Projects\wren`.
+- The USB microphone or headset you normally use, plus a second microphone if you have one
+  (a webcam or laptop microphone is fine).
+- Speakers (not headphones) for check 3.
+- A Bluetooth headset, if you have one, for check 6. Skip check 6 if you don't.
+- For checks 8 and 9: a few audio and video files with someone talking. You can make them on
+  this PC; see "Making test files" below.
+
+Write down the result of each check in the table at the end: **Pass**, **Fail**, or
+**Skipped**, plus a short note about anything that looked odd. If something fails, copy the
+words the program printed into your note. That text is what is needed to find the problem.
+
+## Before you start (once)
+
+### 1. Open PowerShell in the Wren folder
+
+1. Click the Start button, type **PowerShell**, and open **Windows PowerShell**.
+2. A window with a blinking cursor opens. Type this line and press **Enter**:
+
+   ```
+   cd D:\Projects\wren
+   ```
+
+   The line in front of the cursor should now end in `D:\Projects\wren>`.
+
+**How to type a command in this checklist:** each grey box is one command. Copy the whole line
+(select it, then Ctrl+C), click in the PowerShell window, paste with a right-click, then press
+**Enter**. Wait until the blinking cursor comes back before typing the next command.
+
+### 2. Get the speech files and build the test program
+
+Run these two commands, one after the other:
+
+```
 powershell -File scripts\fetch-deps.ps1
-cargo build --release -p wren-speech --features sherpa --bin wren-speech-tool
-$tool = "target\release\wren-speech-tool.exe"
-& $tool devices        # lists microphones; * marks the Windows default
 ```
 
-`record` shows a level meter and live captions (`… text`) while you speak. Press **Enter** to
-stop and see the final text, or type **c** then Enter to cancel. Use `--mic "<id>"` with an ID
-from `devices` to choose a device; without it, recording follows the Windows default.
+This downloads the speech recognition files (about 110 MB) and checks they are not damaged.
+Lines ending in `ok`, `verified` or `extracted` are good. Red text means something went
+wrong; write it down.
 
-Write down pass or fail for each line, with a note for anything odd.
+```
+cargo build --release -p wren-speech --features sherpa --bin wren-speech-tool
+```
 
-## Checks
+This builds the test program. The first time it can take several minutes and prints many lines.
+It is finished when the last line starts with `Finished`.
 
-1. **Default microphone.** `& $tool record`, say a sentence or two, press Enter.
-   - Pass: the meter moves when you speak, captions appear within about a second, the final
-     text matches what you said.
-2. **Non-default microphone.** Pick a device that is not the default:
-   `& $tool record --mic "<id>"`.
-   - Pass: "started on:" names that device and the text is right.
-3. **Start and stop cues are not recorded.** Use speakers, not a headset, and a microphone
-   that can hear them (a webcam or laptop mic). `& $tool record`, stay silent for 3 seconds,
-   press Enter.
-   - Pass: you hear a rising two-note sound at the start and a falling one at the end, and
-     the final text is "(nothing heard)", not a word made from the beep.
-   - Then `& $tool record --no-cues`: no sounds play.
-4. **Unplug during recording, chosen device.** `& $tool record --mic "<USB mic id>"`, speak,
-   unplug the USB microphone mid-sentence.
-   - Pass: within about 2 seconds it prints "capture ended by itself: DeviceLost", then the
-     text of what you said before unplugging. Nothing hangs. Plug it back in and run
-     `record` again: it works.
-5. **Unplug during recording, following the default.** Make the USB mic the Windows default.
-   `& $tool record` (no `--mic`), speak, unplug it, keep speaking.
-   - Pass: it prints "switched to:" with the new default device and keeps recording; the
-     final text has what you said on both devices (a short gap is fine).
-6. **Bluetooth headset.** Connect a Bluetooth headset, make it the default input, run checks
-   1 and 5 with it (turn the headset off instead of unplugging).
-   - Pass: same as 1 and 5. Note how long the text takes and whether the audio sounded
-     narrow (hands-free mode); that is expected for Bluetooth microphones.
-7. **10-minute cap.** `& $tool record`, leave it running (talk now and then).
-   - Pass: at 10:00 it prints "capture ended by itself: TimeLimit" and shows the text. It
-     does not need Enter. Transcribing 10 minutes should take under about 30 seconds.
-8. **Cancel during transcription.** Make or pick a long recording (5+ minutes, any of WAV,
-   MP3, M4A or MP4), then `& $tool transcribe "<file>"` and press Enter while the percentage
-   is still climbing.
-   - Pass: it stops within about 2 seconds and prints "Cancelled." with no segments.
-9. **File formats.** `& $tool transcribe "<file>"` on one real MP3, one M4A (a phone voice
-   memo is ideal) and one MP4 video with speech.
-   - Pass: progress reaches 100% and the timed segments match the speech.
-10. **Real voice accuracy.** Not pass/fail. Dictate a few typical messages (names, times,
-    numbers) with check 1 and note anything the engine gets wrong; this is the first time the
-    engine hears a real voice (Spike A used recordings and synthetic speech).
+### 3. List your microphones
 
-## What the agent checked on this PC (2026-11-28)
+```
+.\target\release\wren-speech-tool.exe devices
+```
 
-- `devices` listed both microphones (Logi USB Headset as default, webcam mic) with their
-  endpoint IDs and full names.
-- `record --seconds 3` on the default and on the webcam mic: capture started on the right
-  device, the level meter showed room noise, the first ~0.2 s was muted for the start cue,
-  the time limit ended capture by itself, and silence gave "(nothing heard)".
-- An unknown endpoint ID failed with "The microphone chosen in Wren isn't connected."
-- `transcribe` on WAV and MP3 versions of the model's sample gave the right text with
-  timings; a model folder under a non-ASCII path loaded; cancelling a 2-minute file worked
-  (automated test).
-- Not checked: anything needing speech, hearing the cues, unplugging, Bluetooth, and the
-  full 10-minute cap with a real microphone (the cap is unit-tested with the fake
-  microphone).
+You get one pair of lines per microphone, for example:
+
+```
+* Microphone (2- Logi USB Headset)
+    {0.0.1.00000000}.{b9aab4cf-d515-42d6-bb89-182eb0312251}
+  Input terminal (Mic-j5 WebCam JVCU100)
+    {0.0.1.00000000}.{eab3a72b-3900-4d53-9c40-a2253847cfd4}
+```
+
+- The first line is the microphone's name. A `*` in front means it is the one Windows uses at
+  the moment (the "default").
+- The second line, starting with `{0.0.1`, is the microphone's **ID**: a code that names that
+  one device. Some checks ask you to type an ID. To copy one, select the whole line with the
+  mouse (from `{` to the last `}`), then press **Enter** to copy it. Paste it with a
+  right-click.
+
+### How recording works in these checks
+
+When you run a `record` command:
+
+- It prints `started on:` and the microphone's name.
+- A bar like `[########          ]` moves when you speak. That shows the sound level.
+- Lines starting with `…` appear while you talk. They show what Wren hears so far and can
+  change as you keep talking.
+- Press **Enter** when you have finished speaking. After a moment the final text appears on
+  its own line.
+- To cancel instead, type the letter **c** and then press **Enter**. Nothing is kept.
+- If the program seems stuck, press **Ctrl+C** to stop it, and write that down as a fail.
+
+### Changing which microphone Windows uses (needed in checks 5 and 6)
+
+Open **Settings**, then **System**, then **Sound**. Under **Input**, pick the microphone in the
+list "Choose a device for speaking or recording". Wren follows this choice unless a command
+names a microphone ID.
+
+## The checks
+
+### Check 1. Your usual microphone
+
+Make sure your usual microphone is the Windows default (it has the `*` in the device list).
+
+```
+.\target\release\wren-speech-tool.exe record
+```
+
+Say one or two normal sentences, then press **Enter**.
+
+**Pass if:** the bar moves while you speak, `…` lines appear within about a second of you
+starting to speak, and the final text matches what you said (small mistakes are fine, note
+them).
+
+### Check 2. A different microphone
+
+Pick a microphone in the device list that does **not** have the `*`, and copy its ID. Type the
+command below, but replace `PASTE-ID-HERE` with the ID. Keep the quotation marks.
+
+```
+.\target\release\wren-speech-tool.exe record --mic "PASTE-ID-HERE"
+```
+
+Speak a sentence, then press **Enter**.
+
+**Pass if:** the `started on:` line names the microphone you chose, and the text is right.
+
+If you only have one microphone, mark this **Skipped**.
+
+### Check 3. The start and stop sounds are not recorded
+
+Wren plays a short sound when recording starts and another when it stops. This check makes
+sure the microphone does not pick those sounds up and turn them into words.
+
+1. Unplug or switch off your headset so the sound comes out of the **speakers**.
+2. In the Sound settings, choose a microphone that can hear the speakers (a webcam or laptop
+   microphone).
+3. Run:
+
+   ```
+   .\target\release\wren-speech-tool.exe record
+   ```
+
+4. Say nothing for about 3 seconds, then press **Enter**.
+
+**Pass if:** you hear two short rising notes at the start and two falling notes at the end,
+and the final text says `(nothing heard)`. It fails if a word appears even though you were
+silent.
+
+Then run it once more without the sounds:
+
+```
+.\target\release\wren-speech-tool.exe record --no-cues
+```
+
+**Pass if:** this time no sounds play. Press **Enter** to finish.
+
+### Check 4. Unplugging the microphone you chose
+
+This uses a USB microphone that you choose by its ID, then unplug.
+
+1. Plug in the USB microphone and run the device list again to copy its ID.
+2. Run (with the ID pasted in):
+
+   ```
+   .\target\release\wren-speech-tool.exe record --mic "PASTE-ID-HERE"
+   ```
+
+3. Start saying a sentence, and pull out the USB plug halfway through.
+
+**Pass if:** within about 2 seconds the program prints
+`capture ended by itself: DeviceLost`, and then shows the words you said **before** you
+unplugged it. It must not freeze. Then plug the microphone back in, run check 1 again, and
+make sure it still works.
+
+### Check 5. Unplugging the microphone Windows is using
+
+This time the program follows whatever Windows uses, and should move to another microphone
+when you unplug.
+
+1. Plug in the USB microphone and make it the Windows default in the Sound settings.
+2. Make sure a second microphone is connected (webcam or laptop microphone).
+3. Run:
+
+   ```
+   .\target\release\wren-speech-tool.exe record
+   ```
+
+4. Start talking, unplug the USB microphone, and **keep talking** for a few more seconds.
+   Then press **Enter**.
+
+**Pass if:** a line `switched to:` appears with the name of the other microphone, recording
+carries on, and the final text includes what you said before **and** after unplugging. A
+short missing bit in the middle is fine.
+
+### Check 6. Bluetooth headset
+
+Skip this check if you have no Bluetooth headset.
+
+1. Connect the headset and make it the Windows default microphone in the Sound settings.
+2. Repeat check 1 with it.
+3. Repeat check 5, but switch the headset **off** instead of unplugging something.
+
+**Pass if:** the results match checks 1 and 5. Also note roughly how long the final text takes
+to appear. Bluetooth microphones often sound muffled or like a phone call. That is normal and
+not a fail.
+
+### Check 7. Recording stops by itself after 10 minutes
+
+```
+.\target\release\wren-speech-tool.exe record
+```
+
+Leave it running for 10 minutes. Talk now and then (or play the radio near the microphone) so
+there is something to hear. Do **not** press Enter.
+
+**Pass if:** at about the 10-minute mark it prints `capture ended by itself: TimeLimit` on its
+own, and then shows the text. Turning those 10 minutes into text should take under about
+30 seconds.
+
+### Check 8. Cancelling a long file part way through
+
+You need an audio or video file at least 5 minutes long with talking in it (see "Making test
+files" below). Type the command, replacing `PATH-TO-FILE` with the file's location. Keep the
+quotation marks.
+
+```
+.\target\release\wren-speech-tool.exe transcribe "PATH-TO-FILE"
+```
+
+A percentage counts up. While it is still well below 100%, press **Enter**.
+
+**Pass if:** within about 2 seconds it stops and prints a message containing `Cancelled.`,
+and no text from the file is shown.
+
+**Tip for file locations:** in File Explorer, hold **Shift**, right-click the file, and choose
+**Copy as path**. Then paste it into the command in place of `"PATH-TO-FILE"`. It already
+includes the quotation marks.
+
+### Check 9. Different kinds of files
+
+Run the same `transcribe` command (without pressing Enter this time) on:
+
+- an **MP3** file (for example a podcast episode),
+- an **M4A** file (a recording from a phone, or from the Windows Sound Recorder app),
+- an **MP4** video with someone talking (for example a phone video, or one from the Windows
+  Camera app).
+
+**Pass if:** the percentage reaches 100%, and lines appear like
+`[   12.40 -    15.80] text of what was said`. The numbers are the start and end time in
+seconds. Check that the text matches the speech and that the times are roughly right.
+
+### Check 10. How well it understands you
+
+This is not pass or fail. Run check 1 a few times and say the kind of things you would
+normally dictate: names, times, dates, amounts of money, email-style sentences. Note any words
+it gets wrong. This is the first time the speech recognition hears your real voice; until now
+it was only tested with recordings and computer-generated speech.
+
+## Making test files
+
+- **M4A:** open the **Sound Recorder** app from the Start menu, record yourself talking (or
+  hold the microphone near a radio or video). Five minutes or more gives you a file for
+  check 8 as well. Recordings are saved in your **Documents\Sound Recordings** folder.
+- **MP4:** open the **Camera** app, switch to video, and record yourself talking for a
+  minute. Videos are saved in **Pictures\Camera Roll**.
+- **MP3:** any podcast or audio book you have downloaded will do.
+
+## Results
+
+| Check | Result (Pass / Fail / Skipped) | Notes |
+| --- | --- | --- |
+| 1. Usual microphone | | |
+| 2. Different microphone | | |
+| 3. Start and stop sounds not recorded | | |
+| 4. Unplugging the chosen microphone | | |
+| 5. Unplugging the default microphone | | |
+| 6. Bluetooth headset | | |
+| 7. Stops after 10 minutes | | |
+| 8. Cancelling a long file | | |
+| 9. MP3, M4A and MP4 files | | |
+| 10. How well it understands you | (no pass/fail) | |
+
+## What was already checked automatically (28 November 2026)
+
+For reference; you don't need to repeat these.
+
+- The device list showed both microphones on this PC with their full names.
+- Recording worked on both the default and the second microphone, and it stopped by itself at
+  a short time limit.
+- A microphone ID that is not connected gave the message "The microphone chosen in Wren isn't
+  connected."
+- WAV and MP3 versions of a sample recording were turned into the right text with the right
+  times.
+- Cancelling a 2-minute file worked.
+- Not checked, because it needs a person: speaking, hearing the sounds, unplugging,
+  Bluetooth, and the full 10 minutes on a real microphone.
