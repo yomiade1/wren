@@ -1,6 +1,6 @@
 # Checking the command line and Explorer (milestone 6)
 
-**Status:** not run yet.
+**Status:** not run yet. Deferred to M8 by the owner on 2026-11-30.
 
 ## In short
 
