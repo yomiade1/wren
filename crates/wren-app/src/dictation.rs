@@ -48,21 +48,9 @@ impl CuePlayer for WasapiCues {
     }
 }
 
-/// Where speech models are looked for: beside `wren.exe` (the bundled model), then in the
-/// data folder (downloads), then, in development builds, `.deps\models`.
+/// Where speech models are looked for (see `wren_speech::model::search_roots`).
 pub fn model_dirs(data: &DataDir) -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(PathBuf::from))
-    {
-        dirs.push(dir.join("models"));
-    }
-    dirs.push(data.root().join("models"));
-    if cfg!(debug_assertions) {
-        dirs.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.deps/models"));
-    }
-    dirs
+    wren_speech::model::search_roots(data.root())
 }
 
 #[cfg(feature = "dictation")]

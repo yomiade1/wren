@@ -7,7 +7,7 @@ import { initHome, showHome } from "./home.js";
 import { initDictation, showDictation, hideDictation } from "./dictation.js";
 import { initFormatting, render as renderFormatting } from "./formatting.js";
 import { initVocab, showVocab } from "./vocab.js";
-import { initTranscribe } from "./transcribe.js";
+import { initTranscribe, transcribeFile } from "./transcribe.js";
 import { initHistory, showHistory, hideHistory } from "./history.js";
 import { initSettings, showSettings } from "./settings.js";
 import { initSetup, openSetup, setupOpen } from "./setup.js";
@@ -100,6 +100,15 @@ async function start(): Promise<void> {
   window.addEventListener("hashchange", () => void go(location.hash.slice(1)));
   await listen<string>("wren:changed", (what) => void changed(what));
   await listen<string>("wren:go", (page) => void goPage(page));
+  // A file from Explorer's "Transcribe with Wren" or a second start. Also asked for once
+  // below, in case it was handed over before this page was listening.
+  const openHandedOver = async (): Promise<void> => {
+    const path = await call<string | null>("take_pending_file").catch(() => null);
+    if (!path) return;
+    await goPage("transcribe");
+    transcribeFile(path);
+  };
+  await listen("wren:open-file", () => void openHandedOver());
   on("status", renderStatus);
   on("config", renderSettings);
   // A pending undo is committed if the window is hidden to the tray.
@@ -121,6 +130,7 @@ async function start(): Promise<void> {
   await go(location.hash.slice(1) || "home");
   if (!ctx.config.settings.general?.setup_completed) openSetup(() => void go("home"));
   $("#setup-again").addEventListener("click", () => openSetup(() => void showSettings()));
+  void openHandedOver();
   if (ctx.info.smoke) void runSmoke(goPage);
 }
 

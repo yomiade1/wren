@@ -68,6 +68,11 @@ function onEvent(e: Event): void {
   }
 }
 
+/** Transcribes a file handed over by Explorer ("Transcribe with Wren") or a second start. */
+export function transcribeFile(path: string): void {
+  void start(path);
+}
+
 export function initTranscribe(): void {
   $("#tr-browse").addEventListener("click", () => void start(null));
   $("#tr-cancel").addEventListener("click", () => void call("transcribe_cancel").catch(() => undefined));

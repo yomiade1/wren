@@ -8,12 +8,30 @@ authors.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "wren-cli"
 path = "src/main.rs"
 
+[features]
+default = ["engine"]
+# The sherpa-onnx speech engine, as in wren-app's `dictation` feature. Like wren.exe,
+# wren-cli.exe needs sherpa-onnx-c-api.dll and onnxruntime.dll beside it.
+engine = ["wren-speech/sherpa"]
+
 [dependencies]
 wren-core.workspace = true
+wren-ipc.workspace = true
+wren-store.workspace = true
+wren-speech.workspace = true
+wren-audio.workspace = true
+tempfile.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

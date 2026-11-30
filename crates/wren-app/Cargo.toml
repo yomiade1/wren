@@ -1,6 +1,6 @@
 [package]
 name = "wren-app"
-description = "Wren tray app: Tauri commands, tray, windows, single instance."
+description = "Wren tray app: Tauri commands, tray, windows, command pipe, Explorer verb."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -29,7 +29,7 @@ wren-hud.workspace = true
 wren-session.workspace = true
 wren-store.workspace = true
 tauri = { workspace = true, features = ["tray-icon", "image-png"] }
-tauri-plugin-single-instance.workspace = true
+wren-ipc.workspace = true
 serde_json.workspace = true
 wren-formatter.workspace = true
 serde.workspace = true

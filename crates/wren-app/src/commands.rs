@@ -706,6 +706,10 @@ pub async fn transcribe_start(
     window: WebviewWindow,
     path: String,
 ) -> Res<Started> {
+    // A file can arrive while the model is still loading (Explorer's "Transcribe with
+    // Wren" starts Wren with the file); wait for it rather than fail.
+    let waiting = Arc::clone(&app);
+    blocking(move || waiting.wait_for_engine(std::time::Duration::from_secs(90))).await?;
     start_job(&app, &window, PathBuf::from(path))
 }
 
@@ -713,6 +717,15 @@ pub async fn transcribe_start(
 pub async fn transcribe_cancel(app: Shared<'_>) -> Res<()> {
     app.jobs.cancel();
     Ok(())
+}
+
+/// A file handed over by Explorer's "Transcribe with Wren" (or `wren.exe --transcribe`),
+/// once; the page then starts it like a dropped file.
+#[tauri::command]
+pub async fn take_pending_file(app: Shared<'_>) -> Res<Option<String>> {
+    Ok(app
+        .take_pending_file()
+        .map(|p| p.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]

@@ -33,6 +33,24 @@ pub enum Startup {
     Unknown(String),
 }
 
+/// The command pipe (`wren-cli`, a second start) and the Explorer verb.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Integration {
+    /// `None` while starting; `Err` with the reason if the pipe could not be created.
+    pub pipe: Option<Result<(), String>>,
+    pub explorer: Explorer,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Explorer {
+    #[default]
+    Checking,
+    On,
+    /// This copy uses another data folder (`--data-dir`); the verb belongs to the usual one.
+    OtherDataFolder,
+    Failed(String),
+}
+
 /// History as the app opened it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum History {
@@ -72,6 +90,7 @@ pub struct Inputs {
     pub startup: Startup,
     pub history: History,
     pub language: String,
+    pub integration: Integration,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -329,6 +348,43 @@ pub fn startup(state: &Startup) -> Check {
     }
 }
 
+pub fn command_line(state: &Integration) -> Check {
+    const ID: &str = "command_line";
+    match (&state.pipe, &state.explorer) {
+        (None, _) => check(ID, Level::Pending, "Command line", "Starting."),
+        (Some(Err(reason)), _) => check(
+            ID,
+            Level::Warn,
+            "Command line unavailable",
+            format!("wren-cli and “Transcribe with Wren” can't reach this copy of Wren ({reason}). Restart Wren."),
+        ),
+        (Some(Ok(())), Explorer::On) => check(
+            ID,
+            Level::Ok,
+            "Command line and Explorer",
+            "wren-cli can control Wren, and audio files have “Transcribe with Wren” in Explorer.",
+        ),
+        (Some(Ok(())), Explorer::Checking) => check(
+            ID,
+            Level::Ok,
+            "Command line",
+            "wren-cli can control Wren. Checking “Transcribe with Wren” in Explorer.",
+        ),
+        (Some(Ok(())), Explorer::OtherDataFolder) => check(
+            ID,
+            Level::Ok,
+            "Command line",
+            "wren-cli with the same --data-dir can control this copy. “Transcribe with Wren” in Explorer opens the copy that uses the usual data folder.",
+        ),
+        (Some(Ok(())), Explorer::Failed(reason)) => check(
+            ID,
+            Level::Warn,
+            "“Transcribe with Wren” is missing from Explorer",
+            format!("It could not be added ({reason}). wren-cli works. Restart Wren to try again."),
+        ),
+    }
+}
+
 pub fn history(state: &History) -> Check {
     match state {
         History::Ready { encrypted: true } => check(
@@ -375,6 +431,7 @@ pub fn checks(inputs: &Inputs, key: ShortcutKey) -> Vec<Check> {
         insertion(inputs.insertion.as_ref()),
         startup(&inputs.startup),
         history(&inputs.history),
+        command_line(&inputs.integration),
     ]
 }
 
