@@ -101,7 +101,7 @@ certificate the runner trusts):
 - The quiet uninstall (`QuietUninstallString`) waited, returned 0, removed the PATH entry,
   Explorer verb, start with Windows, Start menu entry and Installed apps entry, kept the data
   folder, and the folder itself disappeared afterwards (I2, I3, S2).
-- `/D=` with a trailing backslash and a folder with spaces (I1); a drive root refused.
+- `/D=` with a trailing backslash and a folder with spaces (I1); `/D=` naming a drive root (a substituted drive) left the root empty and installed to the usual folder.
 - `/DELETEAPPDATA` deleted the data folder, and did not follow it when it was a junction.
 - The MSI installed per machine, put `bin` on the system PATH once without changing other
   entries (one with a `%VARIABLE%`), and uninstall restored the system PATH exactly.

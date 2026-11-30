@@ -27,7 +27,7 @@ Before any file is removed (I3), the uninstaller runs `wren.exe --installer unin
 
 The NSIS uninstaller also removes the remembered install folder (`HKCU\Software\The Wren authors\Wren`), which Tauri's template keeps unless app data is deleted. An update (`/UPDATE`, used by the in-app updater) skips all of this.
 
-`/D=` with a trailing backslash is normalised and a drive root is refused (I1). The NSIS wizard is DPI-aware (PerMonitorV2), uses Windows' own dialog colours, shows progress and runs installation off the window thread (I4); the manual checklist covers how it looks.
+`/D=` with a trailing backslash is normalised (I1). A drive root is never used: NSIS ignores `/D=` naming one and installs to the usual folder, the directory page will not accept one, and the install section refuses one as a last check. The NSIS wizard is DPI-aware (PerMonitorV2), uses Windows' own dialog colours, shows progress and runs installation off the window thread (I4); the manual checklist covers how it looks.
 
 ## Signing (S6)
 

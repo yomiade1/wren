@@ -3,7 +3,7 @@
 ; the changes marked `WREN:`. When updating Tauri, start again from the new upstream file and
 ; re-apply those changes. What they do:
 ; - Installs to %LOCALAPPDATA%\Programs\Wren, not %LOCALAPPDATA%\Wren (Wren's data folder).
-; - Normalises the install folder (no trailing backslash, I1) and refuses a drive root.
+; - Normalises the install folder (no trailing backslash, I1) and never installs into a drive root.
 ; - Runs `wren.exe --installer installed` to put <install>\bin on the user PATH, and
 ;   `wren.exe --installer uninstall [--delete-data]` before any file is removed (I3); both
 ;   in crates/wren-app/src/install.rs, which keeps %VARIABLES% in the PATH (S1).

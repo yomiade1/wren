@@ -11,7 +11,7 @@
   Checks (finding IDs from docs/rewrite/PLAN.md, Appendix A):
   - S1: a user PATH with %VARIABLES%, an empty entry and a REG_EXPAND_SZ type comes back
     byte for byte after install, upgrade and uninstall; <install>\bin is added exactly once.
-  - I1: /D= with a trailing backslash installs to the folder without it; a drive root is refused.
+  - I1: /D= with a trailing backslash installs to the folder without it; a drive root is never used.
   - I2: QuietUninstallString waits, returns 0, and the folder disappears afterwards.
   - I3/S2: integrations (PATH, Explorer verb, start with Windows) are removed by the
     uninstaller of the copy they point at; user data stays unless asked; a data folder that
@@ -160,7 +160,7 @@ function Assert-Uninstalled([string] $dir, [string] $base, [string] $what) {
     Check (-not (Test-Path 'HKCU:\Software\The Wren authors')) "${what}: remembered install folder removed"
     $path = Get-RawPath 'User'
     Check ($path.Text -ceq $base -and $path.Kind -eq 'ExpandString') "${what}: user PATH is exactly as before, REG_EXPAND_SZ (S1)`n          got: $($path.Text) ($($path.Kind))"
-    Check ($null -eq (Get-Verb 'wav') -and $null -eq (Get-Verb 'mp4')) "${what}: “Transcribe with Wren” removed"
+    Check ($null -eq (Get-Verb 'wav') -and $null -eq (Get-Verb 'mp4')) "${what}: 'Transcribe with Wren' removed"
     Check ($null -eq (Get-RunValue)) "${what}: start with Windows removed"
     Check (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Wren.lnk'))) "${what}: Start menu shortcut removed"
     Check (Wait-For { -not (Test-Path $dir) } 60) "${what}: install folder gone once the uninstaller exited (I2)"
@@ -182,9 +182,21 @@ $base = "$base;"
 Set-RawPath 'User' ([pscustomobject]@{ Text = $base; Kind = 'ExpandString' })
 
 try {
-    Write-Host "== Drive root refused (I1)"
-    $code = Invoke-Exe $Installer '/S /D=C:\'
-    Check ($code -ne 0 -and $null -eq (Get-Uninstall)) "install to C:\ refused (exit code $code)"
+    Write-Host "== A drive root is never used (I1)"
+    # NSIS ignores /D= naming a drive root and installs to the usual folder. A substituted
+    # drive stands in for the root, so nothing real is at risk if that ever changes.
+    $letter = @('W', 'V', 'U', 'T', 'S') | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+    $fakeRoot = Join-Path $work 'fake-root'
+    New-Item -ItemType Directory -Force $fakeRoot | Out-Null
+    subst "${letter}:" $fakeRoot
+    try {
+        $code = Invoke-Exe $Installer "/S /NS /D=${letter}:\"
+        Check (-not (Get-ChildItem "${letter}:\" -Force)) "nothing installed at ${letter}:\ (exit code $code)"
+        $u = Get-Uninstall
+        Check ($null -eq $u -or $u.InstallLocation -eq "`"$defaultDir`"") "installed to the usual folder instead ($($u.InstallLocation))"
+        if ($u) { Check ((Invoke-QuietUninstall) -eq 0) 'and uninstalled again' }
+    } finally { subst "${letter}:" /D }
+    Check (Wait-For { -not (Test-Path $defaultDir) } 60) 'clean before the next step'
 
     $settingsMarker = Join-Path $dataDir 'installer-test-marker.txt'
     if ($OldInstaller) {
@@ -227,7 +239,7 @@ try {
 
     Write-Host "== The installed app starts and registers its Explorer verb"
     Check (Start-InstalledWren $defaultDir) 'wren.exe runs from the install folder and answers wren-cli status'
-    Check (Wait-For { (Get-Verb 'wav') -eq "`"$defaultDir\wren.exe`" --transcribe `"%1`"" } 30) '“Transcribe with Wren” points at the installed copy'
+    Check (Wait-For { (Get-Verb 'wav') -eq "`"$defaultDir\wren.exe`" --transcribe `"%1`"" } 30) '"Transcribe with Wren" points at the installed copy'
 
     if ($ExpectSigned) {
         Write-Host "== Signatures (S6)"
