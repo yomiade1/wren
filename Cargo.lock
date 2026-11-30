@@ -4817,6 +4817,8 @@ dependencies = [
 name = "wren-core"
 version = "2.0.0-alpha.1"
 dependencies = [
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
@@ -4840,10 +4842,21 @@ version = "2.0.0-alpha.1"
 [[package]]
 name = "wren-input"
 version = "2.0.0-alpha.1"
+dependencies = [
+ "tracing",
+ "windows",
+ "wren-core",
+]
 
 [[package]]
 name = "wren-insert"
 version = "2.0.0-alpha.1"
+dependencies = [
+ "tracing",
+ "windows",
+ "wren-core",
+ "wren-input",
+]
 
 [[package]]
 name = "wren-ipc"
@@ -4852,6 +4865,17 @@ version = "2.0.0-alpha.1"
 [[package]]
 name = "wren-session"
 version = "2.0.0-alpha.1"
+dependencies = [
+ "tempfile",
+ "tracing",
+ "wren-audio",
+ "wren-core",
+ "wren-formatter",
+ "wren-input",
+ "wren-insert",
+ "wren-speech",
+ "wren-store",
+]
 
 [[package]]
 name = "wren-speech"

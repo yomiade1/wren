@@ -8,5 +8,28 @@ authors.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The manual-check tool, which needs the real speech engine (see wren-speech's `sherpa`).
+tool = ["wren-speech/sherpa"]
+
+# Developer tool and manual-check harness for M3 (not shipped). Built next to the sherpa-onnx
+# DLLs in target\<profile>, like wren-speech-tool.
+[[bin]]
+name = "wren-dictate-tool"
+required-features = ["tool"]
+
+[dependencies]
+wren-core.workspace = true
+wren-audio.workspace = true
+wren-speech.workspace = true
+wren-formatter.workspace = true
+wren-store.workspace = true
+wren-input.workspace = true
+wren-insert.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true
