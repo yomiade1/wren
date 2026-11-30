@@ -15,7 +15,7 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use wren_core::{ShortcutKey, WrenError};
+use wren_core::{ShortcutKey, TranscriptSegment, WrenError};
 use wren_formatter::{Category, FormatOptions, PolishLevel, Tone, Vocabulary};
 
 use crate::files::{atomic_write, backup_path, quarantine, read_limited, Backup, MAX_JSON_BYTES};
@@ -346,6 +346,23 @@ fn dedupe<T>(items: &mut Vec<T>, key: impl Fn(&mut T) -> &mut String) -> bool {
 }
 
 impl Config {
+    /// Formats the segments of a file transcript in place, as both the app and the CLI do:
+    /// the default rules (no app) for `language`, with the person's vocabulary. A segment
+    /// the formatter would empty keeps the engine's text.
+    pub fn format_segments(&self, segments: &mut [TranscriptSegment], language: &str) {
+        let options = self.settings.formatting.options_for(None, language);
+        for segment in segments {
+            let formatted = wren_formatter::format(
+                &wren_formatter::FormatInput::new(&segment.raw_text),
+                &options,
+                &self.vocabulary,
+            );
+            if !formatted.text.trim().is_empty() {
+                segment.text = formatted.text;
+            }
+        }
+    }
+
     /// Brings every value into its allowed range and removes blank and duplicate list
     /// entries. Returns the names of the fields that changed.
     pub fn normalize(&mut self) -> Vec<String> {
@@ -531,6 +548,31 @@ impl SettingsFile {
             }
         }
         Ok(Loaded { config, notices })
+    }
+
+    /// Reads the settings without changing anything on disk, for other programs (the CLI)
+    /// while the app may be running: a damaged file gives defaults but is not moved, and
+    /// cleaned values are not written back. Notices are not returned; the app reports them.
+    pub fn read_only(&self) -> Result<Config, WrenError> {
+        let bytes = match read_limited(&self.path, MAX_JSON_BYTES) {
+            Ok(bytes) => bytes,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData
+                ) =>
+            {
+                return Ok(Config::default());
+            }
+            Err(error) => return Err(io_error("read settings", &self.path)(error)),
+        };
+        let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes) else {
+            return Ok(Config::default());
+        };
+        self.refuse_newer(&root)?;
+        let (mut config, _) = lenient(&root);
+        config.normalize();
+        Ok(config)
     }
 
     fn refuse_newer(&self, root: &Map<String, Value>) -> Result<(), WrenError> {
@@ -750,6 +792,33 @@ mod tests {
 
     fn now() -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(1_800_000_000)
+    }
+
+    #[test]
+    fn read_only_never_touches_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let settings = SettingsFile::in_dir(dir.path());
+        assert!(settings.read_only().is_ok());
+        assert!(!settings.path().exists());
+        // Damaged: defaults, and the file stays where it is, unchanged.
+        fs::write(settings.path(), "{broken").expect("write");
+        assert!(settings.read_only().is_ok());
+        assert_eq!(
+            fs::read_to_string(settings.path()).expect("read"),
+            "{broken"
+        );
+        // Values needing cleaning are cleaned in memory only.
+        let odd = r#"{"version":1,"unknown_key":true}"#;
+        fs::write(settings.path(), odd).expect("write");
+        assert!(settings.read_only().is_ok());
+        assert_eq!(fs::read_to_string(settings.path()).expect("read"), odd);
+        assert_eq!(fs::read_dir(dir.path()).expect("list").count(), 1);
+        // Newer data is still refused.
+        fs::write(settings.path(), r#"{"version":999}"#).expect("write");
+        assert!(matches!(
+            settings.read_only(),
+            Err(WrenError::NewerData { .. })
+        ));
     }
 
     #[test]

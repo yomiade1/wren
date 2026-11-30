@@ -141,6 +141,48 @@ pub enum WrenError {
     #[error("input rejected: {reason}")]
     InputRejected { reason: String },
 
+    /// No running copy of Wren answered on the command pipe for this user and data folder.
+    #[error("wren is not running")]
+    AppNotRunning,
+
+    /// Talking to the running copy failed: it did not answer in time, the message was too
+    /// long, cut short or malformed.
+    #[error("ipc failed: {reason}")]
+    IpcFailed { reason: String },
+
+    /// The other end of the command pipe is not Wren running as this Windows user in this
+    /// session (finding S5).
+    #[error("ipc peer untrusted: {reason}")]
+    IpcUntrusted { reason: String },
+
+    /// Dictation is not running yet (the speech engine is loading) or cannot run.
+    #[error("dictation unavailable")]
+    DictationUnavailable,
+
+    /// Dictation is paused, so it cannot be started.
+    #[error("dictation paused")]
+    DictationPaused,
+
+    /// Dictation is in a state where the command cannot be carried out.
+    #[error("dictation busy: {doing}")]
+    DictationBusy { doing: String },
+
+    /// `stop` was asked for while nothing was being recorded.
+    #[error("not listening")]
+    NotListening,
+
+    /// An export would replace an existing file and `--force` was not given.
+    #[error("output {path:?} exists")]
+    OutputExists { path: PathBuf },
+
+    /// Two inputs of one batch would write the same output file (finding I5).
+    #[error("two inputs write {path:?}")]
+    OutputCollision { path: PathBuf },
+
+    /// `--force` would have to replace an existing backup, which Wren never does (I5).
+    #[error("backup {path:?} exists")]
+    BackupExists { path: PathBuf },
+
     /// Any other file-system failure, with what Wren was doing at the time.
     #[error("{context} failed for {path:?}: {source}")]
     Io {
@@ -184,6 +226,16 @@ impl WrenError {
             Self::TargetUnverified => "target_unverified",
             Self::ClipboardBusy => "clipboard_busy",
             Self::InputRejected { .. } => "input_rejected",
+            Self::AppNotRunning => "app_not_running",
+            Self::IpcFailed { .. } => "ipc_failed",
+            Self::IpcUntrusted { .. } => "ipc_untrusted",
+            Self::DictationUnavailable => "dictation_unavailable",
+            Self::DictationPaused => "dictation_paused",
+            Self::DictationBusy { .. } => "dictation_busy",
+            Self::NotListening => "not_listening",
+            Self::OutputExists { .. } => "output_exists",
+            Self::OutputCollision { .. } => "output_collision",
+            Self::BackupExists { .. } => "backup_exists",
             Self::Io { .. } => "io",
         }
     }
@@ -255,6 +307,27 @@ impl WrenError {
                 "Another app is holding the clipboard, so Wren couldn't paste.".to_owned()
             }
             Self::InputRejected { .. } => "Windows didn't accept Wren's keystrokes.".to_owned(),
+            Self::AppNotRunning => "Wren isn't running.".to_owned(),
+            Self::IpcFailed { .. } => "Wren didn't answer properly.".to_owned(),
+            Self::IpcUntrusted { .. } => {
+                "The program answering as Wren isn't Wren running under your Windows account."
+                    .to_owned()
+            }
+            Self::DictationUnavailable => "Dictation isn't ready.".to_owned(),
+            Self::DictationPaused => "Dictation is paused.".to_owned(),
+            Self::DictationBusy { doing } => format!("Wren is busy: {doing}."),
+            Self::NotListening => "Wren isn't listening, so there is nothing to stop.".to_owned(),
+            Self::OutputExists { path } => format!("{} already exists.", path.display()),
+            Self::OutputCollision { path } => {
+                format!(
+                    "Two of the files would both be saved as {}.",
+                    path.display()
+                )
+            }
+            Self::BackupExists { path } => format!(
+                "{} already exists, and Wren never replaces a backup.",
+                path.display()
+            ),
             Self::Io { path, .. } => format!("Wren couldn't read or write {}.", path.display()),
         }
     }
@@ -322,6 +395,28 @@ impl WrenError {
             Self::InputRejected { .. } => {
                 "Click where the text should go and paste it yourself with Ctrl+V."
             }
+            Self::AppNotRunning => "Start Wren from the Start menu, then try again.",
+            Self::IpcFailed { .. } => {
+                "Wait a moment and try again. If it keeps happening, restart Wren."
+            }
+            Self::IpcUntrusted { .. } => {
+                "Quit other copies of Wren, sign out of Windows and back in, then try again."
+            }
+            Self::DictationUnavailable => {
+                "Wait for Wren to finish starting. If it says it can't dictate, open Wren to see why."
+            }
+            Self::DictationPaused => "Resume dictation from the tray icon, then try again.",
+            Self::DictationBusy { .. } => {
+                "Wait for it to finish, or cancel it with wren-cli cancel."
+            }
+            Self::NotListening => "Start a dictation first.",
+            Self::OutputExists { .. } => {
+                "Use --force to replace it (the old file is kept as .bak), or save somewhere else with --out-dir."
+            }
+            Self::OutputCollision { .. } => {
+                "Transcribe those files separately, or into different folders with --out-dir."
+            }
+            Self::BackupExists { .. } => "Move or delete the old backup, then try again.",
             Self::Io { .. } => {
                 "Check that the file isn't open elsewhere and that you can write to its folder."
             }
@@ -421,6 +516,28 @@ mod tests {
             WrenError::ClipboardBusy,
             WrenError::InputRejected {
                 reason: "uipi".into(),
+            },
+            WrenError::AppNotRunning,
+            WrenError::IpcFailed {
+                reason: "timeout".into(),
+            },
+            WrenError::IpcUntrusted {
+                reason: "owner".into(),
+            },
+            WrenError::DictationUnavailable,
+            WrenError::DictationPaused,
+            WrenError::DictationBusy {
+                doing: "transcribing".into(),
+            },
+            WrenError::NotListening,
+            WrenError::OutputExists {
+                path: "C:/x/talk.txt".into(),
+            },
+            WrenError::OutputCollision {
+                path: "C:/x/talk.txt".into(),
+            },
+            WrenError::BackupExists {
+                path: "C:/x/talk.txt.bak".into(),
             },
             WrenError::Io {
                 context: "write settings",

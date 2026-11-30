@@ -2,8 +2,9 @@
 //! each part's health. Every window reads it through the commands in `commands.rs`; changes
 //! are announced with one event, `wren:changed`, and pages fetch what they need again.
 
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Instant, SystemTime};
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -47,6 +48,12 @@ pub struct App {
     shared_engine: Mutex<Option<SharedEngine>>,
     session: Mutex<Option<SessionHandle>>,
     status: Mutex<Option<Status>>,
+    /// Signalled on every status update (the command pipe waits for commands to take effect).
+    status_changed: Condvar,
+    /// A file to transcribe, handed over by Explorer or a second start, until the page takes it.
+    pending_file: Mutex<Option<PathBuf>>,
+    /// The command pipe and the Explorer verb, for the health check.
+    pub integration: Mutex<health::Integration>,
     insertion: Mutex<Option<Result<(), Problem>>>,
     inserter: Mutex<Option<Arc<dyn Inserter>>>,
     last_voice: Mutex<Option<Instant>>,
@@ -94,6 +101,9 @@ impl App {
             shared_engine: Mutex::new(None),
             session: Mutex::new(None),
             status: Mutex::new(None),
+            status_changed: Condvar::new(),
+            pending_file: Mutex::new(None),
+            integration: Mutex::new(health::Integration::default()),
             insertion: Mutex::new(None),
             inserter: Mutex::new(None),
             last_voice: Mutex::new(None),
@@ -197,6 +207,15 @@ impl App {
         lock(&self.shared_engine).clone()
     }
 
+    /// Waits up to `timeout` while the speech model is loading. Blocks; call it off the UI
+    /// thread.
+    pub fn wait_for_engine(&self, timeout: Duration) {
+        let give_up = Instant::now() + timeout;
+        while matches!(self.engine(), Engine::Loading) && Instant::now() < give_up {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     pub fn set_session(&self, session: SessionHandle) {
         *lock(&self.session) = Some(session);
     }
@@ -219,6 +238,42 @@ impl App {
         lock(&self.status).clone()
     }
 
+    /// Waits up to `timeout` for a status update that satisfies `done`, and returns the
+    /// status then (or at the timeout). Only updates after the call count.
+    pub fn wait_status(&self, timeout: Duration, done: impl Fn(&Status) -> bool) -> Option<Status> {
+        let give_up = Instant::now() + timeout;
+        let mut status = lock(&self.status);
+        loop {
+            let left = give_up.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return status.clone();
+            }
+            status = match self.status_changed.wait_timeout(status, left) {
+                Ok((guard, _)) => guard,
+                Err(poisoned) => poisoned.into_inner().0,
+            };
+            if status.as_ref().is_some_and(&done) {
+                return status.clone();
+            }
+        }
+    }
+
+    // --- Files handed over by Explorer and the CLI ----------------------------------------
+
+    /// Shows the window on the Transcribe page and has the page transcribe `path`.
+    pub fn open_file(&self, path: PathBuf) {
+        tracing::info!("file handed over for transcription");
+        *lock(&self.pending_file) = Some(path);
+        crate::tray::show_main(&self.handle, Some("transcribe"));
+        // The page asks for it on this event, and once when it loads (it may not be
+        // listening yet if the window was just created).
+        let _ = self.handle.emit_to("main", "wren:open-file", ());
+    }
+
+    pub fn take_pending_file(&self) -> Option<PathBuf> {
+        lock(&self.pending_file).take()
+    }
+
     /// The observer for the session: the indicator gets every update; the app keeps the
     /// status for the tray and pages, notes when a voice was heard, and keeps correction
     /// offers.
@@ -238,6 +293,7 @@ impl App {
             Update::Status(status) => {
                 let finished = matches!(status.state, State::Inserted { .. } | State::Failed(_));
                 *lock(&self.status) = Some(status.clone());
+                self.status_changed.notify_all();
                 self.refresh_tray();
                 self.changed("status");
                 if finished {
@@ -431,6 +487,7 @@ impl App {
             startup: crate::startup::read(),
             history: self.history_state(),
             language: config.settings.speech.language.clone(),
+            integration: lock(&self.integration).clone(),
         };
         health::checks(&inputs, config.settings.dictation.shortcut_key)
     }

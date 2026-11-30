@@ -1,10 +1,14 @@
 //! `wren.exe`, the tray app. Resolves the data folder, starts logging, reads settings, opens
 //! history, and starts the tray icon, the app window, the recording indicator and the
-//! dictation session. One copy runs per user; starting it again shows the window.
+//! dictation session. One copy runs per user, sign-in session and data folder: the command
+//! pipe (`wren-ipc`, `src/ipc.rs`) is created first and doubles as the single-instance
+//! check. Starting Wren again hands over to the running copy, which shows its window.
 //!
 //! Options (besides `--data-dir`):
 //! - `--background`: start in the tray without showing the window (used by start with
 //!   Windows). Setup still shows if it was never finished.
+//! - `--transcribe <file>`: open the Transcribe page on this file (Explorer's "Transcribe
+//!   with Wren"; see `src/explorer.rs`).
 //! - `--ui-smoke <report.json>`: UI smoke test; see `src/smoke.rs`.
 //! - `--debug-indicator`: Settings shows a menu that puts the indicator in any state.
 //!   Always on in debug builds.
@@ -19,9 +23,11 @@ mod commands;
 mod dialog;
 mod dictation;
 mod dpapi;
+mod explorer;
 mod flyout_place;
 mod health;
 mod indicator;
+mod ipc;
 mod mic;
 mod smoke;
 mod startup;
@@ -33,11 +39,12 @@ mod vocab_io;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use tauri::Manager;
 use wren_core::{init_logging, split_data_dir_arg, DataDir, WrenError};
+use wren_ipc::windows::{BindError, Listener, Scope};
 use wren_store::settings::{Config, LoadNotice, SettingsFile};
 
 fn main() -> ExitCode {
@@ -59,6 +66,7 @@ struct Flags {
     hud_echo: bool,
     background: bool,
     smoke: Option<PathBuf>,
+    transcribe: Option<PathBuf>,
 }
 
 fn flags(rest: &[std::ffi::OsString]) -> Result<Flags, WrenError> {
@@ -73,6 +81,23 @@ fn flags(rest: &[std::ffi::OsString]) -> Result<Flags, WrenError> {
             Some("--hud-demo") => flags.hud_demo = true,
             Some("--hud-echo") => flags.hud_echo = true,
             Some(startup::BACKGROUND_FLAG) => flags.background = true,
+            Some(explorer::TRANSCRIBE_FLAG) => match args.next() {
+                Some(path) if flags.transcribe.is_none() => {
+                    // Relative to where this copy was started, not where the app runs.
+                    let path =
+                        std::path::absolute(path).map_err(|e| WrenError::InvalidArgument {
+                            argument: explorer::TRANSCRIBE_FLAG.to_owned(),
+                            reason: e.to_string(),
+                        })?;
+                    flags.transcribe = Some(path);
+                }
+                _ => {
+                    return Err(WrenError::InvalidArgument {
+                        argument: explorer::TRANSCRIBE_FLAG.to_owned(),
+                        reason: "needs one audio file".to_owned(),
+                    })
+                }
+            },
             Some("--ui-smoke") => match args.next() {
                 Some(path) => flags.smoke = Some(PathBuf::from(path)),
                 None => {
@@ -117,6 +142,43 @@ fn run() -> Result<u8, WrenError> {
         }
     };
     tracing::info!(data_dir = %data.root().display(), "starting");
+
+    // The command pipe first: if another copy already has it, hand over and stop here.
+    let mut pipe_state: Result<(), String> = Ok(());
+    let listener = if flags.hud_demo {
+        None
+    } else {
+        match bind_pipe(&data) {
+            Ok(listener) => Some(listener),
+            Err(BindError::AlreadyRunning) if flags.smoke.is_some() => {
+                return Err(WrenError::IpcFailed {
+                    reason: "another copy of Wren uses this data folder".to_owned(),
+                });
+            }
+            Err(BindError::AlreadyRunning) => {
+                return hand_over(&data, flags.transcribe.as_deref(), flags.background);
+            }
+            Err(BindError::Failed(error)) => {
+                // Wren still works; the CLI and Explorer cannot reach it (health says so).
+                tracing::error!(code = error.code(), %error, "command pipe unavailable");
+                pipe_state = Err(error.user_message());
+                None
+            }
+        }
+    };
+    let ready = Arc::new(OnceLock::<Arc<state::App>>::new());
+    let pipe_stopper = match listener {
+        Some(listener) => match ipc::serve(listener, Arc::clone(&ready)) {
+            Ok(stopper) => Some(stopper),
+            Err(reason) => {
+                pipe_state = Err(reason);
+                None
+            }
+        },
+        None => None,
+    };
+    let usual_data_folder = data_override.is_none();
+
     let (config, notices) = load_settings(&data);
 
     let dictation_slot = Arc::new(Mutex::new(None::<dictation::Dictation>));
@@ -126,14 +188,8 @@ fn run() -> Result<u8, WrenError> {
     let hud_echo = flags.hud_echo || flags.hud_demo;
     let smoke = flags.smoke.clone();
     let background = flags.background;
-    let mut builder = tauri::Builder::default();
-    if smoke.is_none() && !hud_demo {
-        // A second start shows the running copy's window instead.
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_main(app, None);
-        }));
-    }
-    let app = builder
+    let transcribe = flags.transcribe.clone();
+    let app = tauri::Builder::default()
         .manage(indicator::DebugMenu(flags.debug_indicator))
         .manage(mic::Monitor::default())
         .manage(mic::Practice::default())
@@ -181,6 +237,7 @@ fn run() -> Result<u8, WrenError> {
             commands::transcribe_start,
             commands::transcribe_cancel,
             commands::transcribe_save,
+            commands::take_pending_file,
             commands::setup_done,
             commands::smoke_report,
             commands::smoke_resize,
@@ -215,6 +272,9 @@ fn run() -> Result<u8, WrenError> {
             );
             state.open_store();
             app.manage(Arc::clone(&state));
+            state::lock(&state.integration).pipe = Some(pipe_state.clone());
+            let _ = ready.set(Arc::clone(&state));
+            register_explorer(&state, usual_data_folder && smoke.is_none());
             // The window is made here, after the state its page asks for (tauri.conf.json
             // has `"create": false`), so the page never calls a command too early.
             if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
@@ -240,6 +300,9 @@ fn run() -> Result<u8, WrenError> {
                     let _ = main.show();
                     let _ = main.set_focus();
                 }
+            }
+            if let Some(path) = transcribe.clone() {
+                state.open_file(path);
             }
             if let Some(path) = smoke.clone() {
                 tray::open_flyout_for_check(handle);
@@ -279,6 +342,9 @@ fn run() -> Result<u8, WrenError> {
             api.prevent_exit();
         }
     });
+    if let Some(stopper) = pipe_stopper {
+        stopper.stop();
+    }
     if let Ok(mut slot) = dictation_slot.lock() {
         // Stop the session (cancels any dictation) before the process exits.
         slot.take();
@@ -287,12 +353,87 @@ fn run() -> Result<u8, WrenError> {
     Ok(u8::try_from(code).unwrap_or(1))
 }
 
+fn bind_pipe(data: &DataDir) -> Result<Listener, BindError> {
+    let scope = Scope::for_data_dir(data.root()).map_err(BindError::Failed)?;
+    Listener::bind(&scope)
+}
+
+/// Another copy runs with this data folder: ask it to show its window (or to transcribe
+/// the file) and exit. A background start (start with Windows) leaves it as it is.
+fn hand_over(
+    data: &DataDir,
+    file: Option<&std::path::Path>,
+    background: bool,
+) -> Result<u8, WrenError> {
+    let request = match file {
+        Some(path) => wren_ipc::Request::Open {
+            path: path
+                .to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| WrenError::InvalidArgument {
+                    argument: explorer::TRANSCRIBE_FLAG.to_owned(),
+                    reason: "the file name cannot be passed to the running Wren".to_owned(),
+                })?,
+        },
+        None if background => wren_ipc::Request::Status,
+        None => wren_ipc::Request::Show,
+    };
+    let scope = Scope::for_data_dir(data.root())?;
+    let reply = wren_ipc::windows::send(&scope, &request)?;
+    tracing::info!(
+        request = request.name(),
+        ok = reply.ok,
+        "handed over to the running copy"
+    );
+    match reply.error {
+        None => Ok(0),
+        Some(failure) => {
+            tracing::warn!(code = %failure.code, "the running copy refused the hand-over");
+            Ok(1)
+        }
+    }
+}
+
+/// Adds or repairs "Transcribe with Wren" in Explorer, on a worker. Only the copy using the
+/// usual data folder does this, because the verb starts `wren.exe` without `--data-dir`.
+fn register_explorer(state: &Arc<state::App>, usual_data_folder: bool) {
+    if !usual_data_folder {
+        state::lock(&state.integration).explorer = health::Explorer::OtherDataFolder;
+        return;
+    }
+    let state = Arc::clone(state);
+    std::thread::spawn(move || {
+        let explorer = match explorer::ensure() {
+            Ok(changed) => {
+                tracing::info!(changed, "Explorer verb checked");
+                health::Explorer::On
+            }
+            Err(reason) => {
+                tracing::warn!(%reason, "Explorer verb could not be registered");
+                health::Explorer::Failed(reason)
+            }
+        };
+        state::lock(&state.integration).explorer = explorer;
+        state.changed("health");
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn os(args: &[&str]) -> Vec<std::ffi::OsString> {
         args.iter().map(std::ffi::OsString::from).collect()
+    }
+
+    #[test]
+    fn transcribe_takes_one_file_made_absolute() {
+        let f = flags(&os(&["--transcribe", "talk.mp3"])).unwrap_or_else(|e| panic!("{e}"));
+        let path = f.transcribe.unwrap_or_default();
+        assert!(path.is_absolute());
+        assert!(path.ends_with("talk.mp3"));
+        assert!(flags(&os(&["--transcribe"])).is_err());
+        assert!(flags(&os(&["--transcribe", "a.wav", "--transcribe", "b.wav"])).is_err());
     }
 
     #[test]

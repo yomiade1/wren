@@ -8,7 +8,6 @@ use std::time::Instant;
 use serde::Serialize;
 use tauri::{Emitter, EventTarget};
 use wren_core::{CancelToken, TranscriptSegment, WrenError};
-use wren_formatter::{format, FormatInput};
 use wren_store::export::{ExportFormat, Transcript};
 
 use crate::state::{lock, App};
@@ -89,6 +88,7 @@ impl Jobs {
         };
         let cancel = CancelToken::new();
         *lock(&self.running) = Some((job, cancel.clone()));
+        tracing::info!(job, ext, "file transcription started");
         let config = app.config();
         let app = Arc::clone(app);
         std::thread::Builder::new()
@@ -126,25 +126,8 @@ impl Jobs {
                     .to_owned();
                 match result {
                     Ok(transcript) => {
-                        let options = config
-                            .settings
-                            .formatting
-                            .options_for(None, &config.settings.speech.language);
-                        let segments: Vec<TranscriptSegment> = transcript
-                            .segments
-                            .into_iter()
-                            .map(|mut s| {
-                                let formatted = format(
-                                    &FormatInput::new(&s.raw_text),
-                                    &options,
-                                    &config.vocabulary,
-                                );
-                                if !formatted.text.trim().is_empty() {
-                                    s.text = formatted.text;
-                                }
-                                s
-                            })
-                            .collect();
+                        let mut segments = transcript.segments;
+                        config.format_segments(&mut segments, &config.settings.speech.language);
                         let name = path
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
@@ -167,6 +150,12 @@ impl Jobs {
                             segments,
                             config.settings.speech.language.clone(),
                         ));
+                        tracing::info!(
+                            job,
+                            segments = done.segments.len(),
+                            duration_ms = done.duration_ms,
+                            "file transcription finished"
+                        );
                         emit(Event::Done { job, result: done });
                     }
                     Err(WrenError::Cancelled) => emit(Event::Cancelled { job }),
