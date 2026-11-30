@@ -29,6 +29,12 @@ jobs:
       - name: Fetch speech engine and bundled model (SHA-256 pinned)
         shell: pwsh
         run: ./scripts/fetch-deps.ps1
+      - name: Unpack the speech engine again
+        # sherpa-onnx-sys's build script unpacks the engine into target/sherpa-onnx-prebuilt
+        # and copies its DLLs beside the binaries. rust-cache restores the build script as
+        # done but not those files, so linking fails with LNK1181 on every cached run.
+        # Cleaning just this package makes the script run again (from .deps/dl, no download).
+        run: cargo clean -p sherpa-onnx-sys
       - name: Install UI dependencies
         run: npm ci --prefix ui
       - name: Build UI
