@@ -55,6 +55,17 @@ jobs:
         run: cargo test --workspace --all-features --locked
       - name: Tauri build (NSIS)
         run: npm --prefix ui run tauri -- build --bundles nsis --ci
+      - name: UI smoke test
+        # Starts the release wren.exe with a fresh data folder; the pages walk first-run setup
+        # and every page at the default and minimum window size and report (src/smoke.rs).
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'wren-smoke'
+          $report = Join-Path $env:RUNNER_TEMP 'ui-smoke.json'
+          $p = Start-Process -FilePath target/release/wren.exe -ArgumentList '--data-dir', $data, '--ui-smoke', $report -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'UI smoke test timed out' }
+          if (Test-Path $report) { Get-Content $report } else { 'no report written' }
+          if ($p.ExitCode -ne 0) { throw "UI smoke test failed (exit code $($p.ExitCode))" }
       - name: Check version resource and manifest
         shell: pwsh
         run: |

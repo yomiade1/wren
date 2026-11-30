@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wren</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="flyout.css">
+  <script type="module" src="flyout.js"></script>
+</head>
+<body class="flyout-body">
+<!--ICONS-->
+<div class="fly" id="fly" role="dialog" aria-labelledby="fly-h">
+  <div class="hd"><img src="icon.png" alt=""><b id="fly-h">Wren</b><span class="pill" id="fly-st" role="status"></span>
+    <button class="btn ghost icon" type="button" id="fly-pause" aria-pressed="false"></button></div>
+  <div class="go">
+    <button class="btn primary" type="button" id="fly-start"><span class="lead"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg>Start dictating</span><kbd class="on-btn" id="fly-key"></kbd></button>
+    <p class="hint" id="fly-problem" hidden></p>
+    <select id="fly-mic" aria-label="Microphone"></select>
+  </div>
+  <div class="last" id="fly-last"></div>
+  <div id="fly-earlier"></div>
+  <div class="ft"><button class="btn ghost" type="button" id="fly-open">Open Wren</button><button class="btn ghost" type="button" id="fly-file">Transcribe a file…</button><button class="btn ghost" type="button" id="fly-quit">Quit</button></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-t"></span><button type="button" id="toast-u" hidden>Undo</button></div>
+</body>
+</html>

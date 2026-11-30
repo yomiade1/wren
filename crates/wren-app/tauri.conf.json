@@ -16,10 +16,12 @@
         "title": "Wren",
         "width": 1040,
         "height": 720,
-        "minWidth": 640,
+        "minWidth": 400,
         "minHeight": 480,
         "center": true,
-        "resizable": true
+        "resizable": true,
+        "visible": false,
+        "create": false
       }
     ],
     "security": {
@@ -32,19 +34,38 @@
         "connect-src": "ipc: http://ipc.localhost",
         "object-src": "'none'",
         "base-uri": "'none'",
-        "form-action": "'none'"
+        "form-action": "'none'",
+        "media-src": "'self' blob:"
       },
       "freezePrototype": true
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "publisher": "The Wren authors",
-    "icon": ["../../assets/AppIcon.ico", "../../assets/AppIcon.png"],
+    "icon": [
+      "../../assets/AppIcon.ico",
+      "../../assets/AppIcon.png"
+    ],
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
-      "nsis": { "installMode": "currentUser" }
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "resources": {
+      "../../.deps/bin/sherpa-onnx-c-api.dll": "sherpa-onnx-c-api.dll",
+      "../../.deps/bin/onnxruntime.dll": "onnxruntime.dll",
+      "../../.deps/models/parakeet-tdt-110m-en/encoder.int8.onnx": "models/parakeet-tdt-110m-en/encoder.int8.onnx",
+      "../../.deps/models/parakeet-tdt-110m-en/decoder.int8.onnx": "models/parakeet-tdt-110m-en/decoder.int8.onnx",
+      "../../.deps/models/parakeet-tdt-110m-en/joiner.int8.onnx": "models/parakeet-tdt-110m-en/joiner.int8.onnx",
+      "../../.deps/models/parakeet-tdt-110m-en/tokens.txt": "models/parakeet-tdt-110m-en/tokens.txt"
     }
   }
 }
