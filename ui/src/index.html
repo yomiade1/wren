@@ -8,28 +8,223 @@
   <script type="module" src="main.js"></script>
 </head>
 <body>
-  <main class="shell" aria-labelledby="title">
-    <h1 id="title" class="brand">Wren</h1>
-    <p class="lede">Wren 2.0 is being rebuilt. This is the empty app window; pages arrive in a later milestone.</p>
-    <p class="meta">Version <span id="version">unknown</span></p>
-    <section class="debug" id="debug" aria-labelledby="debug-h" hidden>
-      <h2 id="debug-h">Recording indicator preview</h2>
-      <p class="meta">Developer menu (<code>--debug-indicator</code>). Shows the indicator in any state with sample text; its buttons answer like the real session. Real dictation waits until the preview is back to idle.</p>
-      <div class="chips" id="debug-states" role="group" aria-label="Show state"></div>
-      <label class="check"><input type="checkbox" id="debug-delay"> Show after 3 seconds, so you can click into another app first</label>
-      <div class="row">
-        <label>Position
-          <select id="debug-position">
-            <option value="top_edge">Top edge</option><option value="top_left">Top left</option><option value="top_center">Top center</option><option value="top_right">Top right</option>
-            <option value="bottom_left">Bottom left</option><option value="bottom_center">Bottom center</option><option value="bottom_right">Bottom right</option>
-          </select>
-        </label>
-        <label>Size
-          <select id="debug-size"><option value="compact">Compact</option><option value="regular" selected>Regular</option><option value="large">Large</option></select>
-        </label>
-      </div>
-      <p class="meta">Position and size here last until Wren closes; they are not saved.</p>
-    </section>
-  </main>
+<!--ICONS-->
+<div class="win">
+  <div class="app" id="app">
+    <nav class="nav" aria-label="Wren sections">
+      <div class="brand"><img src="icon.png" alt=""><b>Wren</b></div>
+      <button type="button" data-p="home" title="Home"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button>
+      <button type="button" data-p="dictation" title="Dictation"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg><span>Dictation</span></button>
+      <button type="button" data-p="formatting" title="Formatting"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg><span>Formatting</span></button>
+      <button type="button" data-p="vocab" title="Vocabulary"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span>Vocabulary</span></button>
+      <button type="button" data-p="transcribe" title="Transcribe a file"><svg class="i" aria-hidden="true"><use href="#i-file-audio"/></svg><span>Transcribe a file</span></button>
+      <button type="button" data-p="history" title="History"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>History</span></button>
+      <div class="sp"></div>
+      <div class="state" id="nav-state" role="status"><i class="dot" id="nav-dot"></i><span id="nav-state-t">Starting</span></div>
+      <button type="button" data-p="prefs" title="Settings"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span></button>
+    </nav>
+    <main class="content" id="content">
+
+      <!-- HOME -->
+      <section class="page" data-page="home" aria-labelledby="h-home">
+        <div id="home-notices" class="group"></div>
+        <header class="hero">
+          <div><h2 id="h-home">Starting…</h2><p id="home-lede"></p></div>
+        </header>
+        <div class="group"><h3>Readiness</h3>
+          <div class="rows" id="home-checks" aria-live="polite"></div>
+        </div>
+        <div class="group" id="home-sugg-g" hidden><h3>Remember these spellings?</h3>
+          <p class="hint">You fixed these words by hand right after dictating. Wren can write them your way from now on.</p>
+          <div class="list" id="home-sugg"></div>
+        </div>
+        <div class="group"><h3>Last dictation</h3>
+          <div class="try" id="home-last"></div>
+        </div>
+        <div class="group"><h3>Last 7 days</h3>
+          <div id="home-week"></div>
+        </div>
+      </section>
+
+      <!-- DICTATION -->
+      <section class="page" data-page="dictation" aria-labelledby="h-dict" hidden>
+        <header><h2 id="h-dict">Dictation</h2><p>How you start and stop, which microphone listens, and what happens to the text afterwards.</p></header>
+        <div class="group"><h3>Shortcut</h3>
+          <div class="rows">
+            <div class="row"><div><div class="t" id="key-t">Dictation key</div><div class="d">Wren swallows this key while it is the shortcut, so it never reaches the app you are typing in.</div></div>
+              <div class="c"><select id="key-sel" aria-labelledby="key-t"></select><button class="btn" id="key-set" type="button">Press a key…</button></div></div>
+            <div class="row"><div><div class="t">How it works</div><div class="d" id="mode-d"></div></div>
+              <div class="c"><div class="seg" role="radiogroup" aria-label="Shortcut mode">
+                <label><input type="radio" name="mode" value="hold"><span>Hold</span></label>
+                <label><input type="radio" name="mode" value="hold_and_lock"><span>Hold + lock</span></label>
+                <label><input type="radio" name="mode" value="tap_toggle"><span>Tap to toggle</span></label></div></div></div>
+          </div>
+          <div class="callout" id="key-warn" hidden><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span id="key-warn-t"></span></div>
+          <p class="hint" id="key-msg" role="status"></p>
+        </div>
+        <div class="group"><h3>Microphone</h3>
+          <div class="rows">
+            <div class="row"><div><div class="t" id="mic-t">Input device</div><div class="d">Remembered by device, not by position, so unplugging another mic does not change it.</div></div><div class="c"><select id="mic" aria-labelledby="mic-t"></select></div></div>
+            <div class="row"><div><div class="t">Input level</div><div class="d" id="meter-d">Speak to check. A flat meter means Windows is not giving Wren any signal.</div></div><div class="c"><div class="meter" role="meter" aria-label="Live input level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="dict-meter"><i></i></div></div></div>
+            <div class="row"><div><div class="t">Sound cues</div><div class="d">Soft tones on start and stop. Wren mutes the start tone in the recording and plays the stop tone after capture ends.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.dictation.sound_cues" aria-label="Sound cues"></div></div>
+          </div>
+        </div>
+        <div class="group"><h3>Recording indicator</h3>
+          <div class="rows">
+            <div class="row"><div><div class="t">Position</div><div class="d">Shown on the monitor you are working on, only while Wren is listening or needs you. Currently: <b id="pos-l"></b>.</div></div>
+              <div class="c"><div class="screen" role="radiogroup" aria-label="Indicator position" id="pos-screen">
+                <input type="radio" name="pos" class="p0" value="top_edge" aria-label="Top edge"><input type="radio" name="pos" class="p1" value="top_left" aria-label="Top left"><input type="radio" name="pos" class="p2" value="top_center" aria-label="Top center"><input type="radio" name="pos" class="p3" value="top_right" aria-label="Top right"><input type="radio" name="pos" class="p4" value="bottom_left" aria-label="Bottom left"><input type="radio" name="pos" class="p5" value="bottom_center" aria-label="Bottom center"><input type="radio" name="pos" class="p6" value="bottom_right" aria-label="Bottom right">
+              </div></div></div>
+            <div class="row"><div><div class="t">Size</div><div class="d">Larger sizes show more of the live caption.</div></div><div class="c"><div class="seg" role="radiogroup" aria-label="Indicator size">
+              <label><input type="radio" name="hsz" value="compact"><span>Compact</span></label><label><input type="radio" name="hsz" value="regular"><span>Regular</span></label><label><input type="radio" name="hsz" value="large"><span>Large</span></label></div></div></div>
+          </div>
+        </div>
+        <div class="group"><h3>After you speak</h3>
+          <div class="rows">
+            <div class="row"><div><div class="t">Review before inserting</div><div class="d">Edit the text in the indicator first. Enter inserts, Esc discards.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.dictation.review_before_insert" aria-label="Review before inserting"></div></div>
+            <div class="row"><div><div class="t" id="ins-t">Insert by</div><div class="d">If Wren cannot paste safely, it keeps the text in the indicator, on the clipboard and in History instead of failing.</div></div><div class="c"><select id="ins" aria-labelledby="ins-t" data-set="settings.dictation.insert_mode"><option value="paste">Pasting at the cursor</option><option value="copy_only">Copying to the clipboard only</option></select></div></div>
+            <div class="row"><div><div class="t">Restore my clipboard afterwards</div><div class="d">Dictated text is also kept out of Windows clipboard history.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.dictation.restore_clipboard" aria-label="Restore clipboard afterwards"></div></div>
+            <div class="row"><div><div class="t" id="sil-t">Stop a locked session after silence</div><div class="d">Applies to lock and tap-to-toggle sessions.</div></div><div class="c"><select id="sil" aria-labelledby="sil-t"><option value="1000">1 second</option><option value="2000">2 seconds</option><option value="5000">5 seconds</option><option value="never">Never</option></select></div></div>
+            <div class="row"><div><div class="t" id="maxlen-t">Longest session</div><div class="d">Recording stops and transcribes when this is reached.</div></div><div class="c"><select id="maxlen" aria-labelledby="maxlen-t"><option value="60">1 minute</option><option value="180">3 minutes</option><option value="600">10 minutes</option></select></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FORMATTING -->
+      <section class="page" data-page="formatting" aria-labelledby="h-fmt" hidden>
+        <header><h2 id="h-fmt">Formatting</h2><p>Rules run on your device and always give the same result for the same words. No language model rewrites your text.</p></header>
+        <div class="group"><h3>Cleanup level</h3>
+          <div class="seg" role="radiogroup" aria-label="Cleanup level"><label><input type="radio" name="pol" value="verbatim"><span>Verbatim</span></label><label><input type="radio" name="pol" value="clean"><span>Clean</span></label><label><input type="radio" name="pol" value="polished"><span>Polished</span></label></div>
+          <div class="try">
+            <label class="hint" for="fmt-in">Type what you would say, or leave the sample. This runs the real formatter with your settings.</label>
+            <input class="input" id="fmt-in" value="um wait for me at the lobby, scratch that, the cafe at three thirty p m comma we raised five million dollars in q one">
+            <div class="pane" aria-live="polite"><small>Written</small><span id="fmt-out"></span></div>
+            <div class="chips" id="fmt-chips" aria-label="Rules applied"></div>
+          </div>
+        </div>
+        <div class="group"><h3>Rules</h3>
+          <div class="rows">
+            <div class="row"><div><div class="t">Spoken punctuation</div><div class="d">“comma”, “period”, “new paragraph”. Phrases such as “colonial period” are left alone.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.formatting.spoken_punctuation" aria-label="Spoken punctuation"></div></div>
+            <div class="row"><div><div class="t">Self-corrections</div><div class="d">“scratch that”, “no wait”, “make that” after a pause replace what came before.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.formatting.self_corrections" aria-label="Self-corrections"></div></div>
+            <div class="row"><div><div class="t">Developer terms</div><div class="d">In apps set to Exact words: “get commit dash dash amend” becomes <span class="path">git commit --amend</span>.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.formatting.developer_terms" aria-label="Developer terms"></div></div>
+            <div class="row"><div><div class="t">Edit a selection by voice</div><div class="d">Select text, hold the key, say “turn this into bullet points” or “uppercase”.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.formatting.selection_commands" aria-label="Edit a selection by voice"></div></div>
+            <div class="row"><div><div class="t">Fix near misses of my terms</div><div class="d">When Wren hears something close to a term in your vocabulary, it writes the term. Off unless you turn it on.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.formatting.fuzzy_terms" aria-label="Fix near misses of my terms"></div></div>
+          </div>
+        </div>
+        <div class="group"><h3>Per-app style</h3>
+          <div class="scroll"><table><thead><tr><th scope="col">App</th><th scope="col">Style</th><th scope="col">Tone</th><th scope="col">Options</th><th scope="col"><span class="vh">Actions</span></th></tr></thead>
+            <tbody id="rules"></tbody></table></div>
+          <div><button class="btn" type="button" id="rule-add"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add an app</button></div>
+        </div>
+        <div class="group"><h3>Context and privacy</h3>
+          <div class="rows">
+            <div class="row"><div><div class="t">Use the focused field for context</div><div class="d">Reads the window title, selection and nearby text to pick a style. Never reads password fields. Nothing is stored or sent anywhere.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.formatting.use_context" aria-label="Use the focused field for context"></div></div>
+            <div class="row"><div><div class="t">Suggest dictionary words from my corrections</div><div class="d">Watches the field for a few seconds after inserting and offers on Home to remember a fixed spelling.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.formatting.learn_from_corrections" aria-label="Suggest dictionary words from corrections"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VOCABULARY -->
+      <section class="page" data-page="vocab" aria-labelledby="h-voc" hidden>
+        <header><h2 id="h-voc">Vocabulary</h2><p>Names and terms Wren should spell your way, fixes for words it keeps mishearing, and phrases that expand into longer text.</p></header>
+        <div class="subtabs" role="tablist" aria-label="Vocabulary type">
+          <button type="button" role="tab" aria-selected="true" data-v="terms" id="vt-terms" aria-controls="v-panel">Terms <span class="hint" id="vc-terms"></span></button>
+          <button type="button" role="tab" aria-selected="false" data-v="replacements" id="vt-replacements" aria-controls="v-panel">Replacements <span class="hint" id="vc-replacements"></span></button>
+          <button type="button" role="tab" aria-selected="false" data-v="snippets" id="vt-snippets" aria-controls="v-panel">Snippets <span class="hint" id="vc-snippets"></span></button>
+        </div>
+        <div id="v-panel" role="tabpanel" class="group">
+          <form class="add" id="v-form" autocomplete="off">
+            <input class="input" id="v-a">
+            <input class="input" id="v-b" hidden>
+            <button class="btn primary" type="submit"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add</button>
+          </form>
+          <div class="err" id="v-err" role="alert"></div>
+          <div class="bar2"><div class="grow"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input class="input" id="v-q" type="search" placeholder="Search" aria-label="Search vocabulary"></div><button class="btn" type="button" id="v-import">Import…</button><button class="btn" type="button" id="v-export">Export…</button></div>
+          <div class="list" id="v-list"></div>
+        </div>
+      </section>
+
+      <!-- TRANSCRIBE -->
+      <section class="page" data-page="transcribe" aria-labelledby="h-tr" hidden>
+        <header><h2 id="h-tr">Transcribe a file</h2><p>Turn a recording into text or subtitles, on this PC. Works with WAV, MP3, M4A and MP4 files up to 256 MB.</p></header>
+        <div class="drop" id="tr-drop">
+          <svg class="i" aria-hidden="true"><use href="#i-file-audio"/></svg>
+          <div><b>Drop an audio or video file here</b><div class="hint">or choose one</div></div>
+          <div class="bar2 center"><button class="btn primary" type="button" id="tr-browse">Choose a file…</button></div>
+          <div class="err" id="tr-err" role="alert"></div>
+        </div>
+        <div class="panel" id="tr-run" hidden>
+          <div class="bar2"><svg class="i" aria-hidden="true"><use href="#i-file-audio"/></svg><b id="tr-name"></b><span class="hint" id="tr-size"></span><span class="grow1"></span><button class="btn" type="button" id="tr-cancel">Cancel</button></div>
+          <progress id="tr-p" max="100" aria-label="Transcription progress"></progress>
+          <div class="hint" id="tr-s" aria-live="polite">Starting…</div>
+        </div>
+        <div id="tr-res" hidden class="group">
+          <div class="bar2"><b id="tr-res-name"></b><span class="pill ok" id="tr-res-pill"></span><span class="grow1"></span><button class="btn" type="button" id="tr-copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy all</button><button class="btn ghost" type="button" id="tr-new">Transcribe another</button></div>
+          <div class="list" id="tr-segs"></div>
+          <div class="bar2"><span class="hint">Save as</span><button class="btn" type="button" data-save="txt">Text</button><button class="btn" type="button" data-save="md">Markdown</button><button class="btn" type="button" data-save="srt">SRT</button><button class="btn" type="button" data-save="vtt">WebVTT</button><button class="btn" type="button" data-save="json">JSON</button></div>
+        </div>
+      </section>
+
+      <!-- HISTORY -->
+      <section class="page" data-page="history" aria-labelledby="h-his" hidden>
+        <header><h2 id="h-his">History</h2><p><span id="h-lede"></span> <button class="btn ghost link" data-p="prefs" type="button">Change</button></p></header>
+        <div class="bar2"><div class="grow"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input class="input" id="h-q" type="search" placeholder="Search dictations" aria-label="Search dictations"></div>
+          <select id="h-app" aria-label="Filter by app"><option value="">All apps</option></select>
+          <button class="btn danger" type="button" id="h-clear">Clear history…</button></div>
+        <p class="hint" id="h-count" role="status"></p>
+        <div class="list history" id="h-list"></div>
+        <div id="h-more" class="hint"></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="page" data-page="prefs" aria-labelledby="h-pre" hidden>
+        <header><h2 id="h-pre">Settings</h2><p>Startup, speech engine, your data, and diagnostics.</p></header>
+        <div id="prefs-notices" class="group"></div>
+        <div class="group"><h3>General</h3><div class="rows">
+          <div class="row"><div><div class="t">Start Wren when I sign in</div><div class="d" id="startup-d">Starts quietly in the tray.</div></div><div class="c"><input class="sw" type="checkbox" id="startup" aria-label="Start Wren when I sign in"></div></div>
+          <div class="row"><div><div class="t">Appearance</div><div class="d">Follows Windows by default, including high contrast themes.</div></div><div class="c"><div class="seg" role="radiogroup" aria-label="Appearance"><label><input type="radio" name="thm" value="system"><span>System</span></label><label><input type="radio" name="thm" value="light"><span>Light</span></label><label><input type="radio" name="thm" value="dark"><span>Dark</span></label></div></div></div>
+          <div class="row"><div><div class="t">First-run setup</div><div class="d">Check the microphone and the key again.</div></div><div class="c"><button class="btn" type="button" id="setup-again">Run setup again</button></div></div>
+        </div></div>
+        <div class="group"><h3>Speech</h3><div class="rows">
+          <div class="row"><div><div class="t">Engine</div><div class="d" id="engine-d"></div></div><div class="c"><span class="pill" id="engine-pill"></span></div></div>
+          <div class="row"><div><div class="t" id="model-t">Speech model</div><div class="d" id="model-d"></div></div><div class="c"><select id="model" aria-labelledby="model-t"></select><button class="btn" type="button" id="restart" hidden>Restart Wren</button></div></div>
+          <div class="row"><div><div class="t" id="lang-t">Spoken language</div><div class="d">Only languages the chosen model understands are listed.</div></div><div class="c"><select id="lang" aria-labelledby="lang-t"></select></div></div>
+        </div></div>
+        <div class="group"><h3>Privacy and data</h3><div class="rows">
+          <div class="row"><div><div class="t">Keep a history of dictations</div><div class="d">Text only. Turn off to keep nothing after inserting.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.privacy.keep_history" aria-label="Keep a history of dictations"></div></div>
+          <div class="row"><div><div class="t">Keep audio recordings</div><div class="d">Lets you replay what you said from History.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.privacy.keep_audio" aria-label="Keep audio recordings"><select id="p-keep" aria-label="Keep audio for" data-set="settings.privacy.audio_retention"><option value="hours24">24 hours</option><option value="days7">7 days</option><option value="days30">30 days</option><option value="latest50">Latest 50</option><option value="keep">Until I delete it</option></select></div></div>
+          <div class="row"><div><div class="t">Encrypt history and recordings</div><div class="d">Protects files with your Windows account, so other accounts and copied disks cannot read them.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.privacy.encrypt" aria-label="Encrypt history and recordings"></div></div>
+          <div class="row"><div><div class="t">Data folder</div><div class="d path" id="data-dir"></div></div><div class="c"><button class="btn" type="button" data-open="data">Open folder</button></div></div>
+        </div></div>
+        <div class="group"><h3>Diagnostics</h3><div class="rows">
+          <div class="row"><div><div class="t">Health</div><div class="d">Checked live, not assumed.</div></div><div class="c" id="health-pills" aria-live="polite"></div></div>
+          <div class="row"><div><div class="t">Logs</div><div class="d">Errors and timings only. Never your words or audio.</div></div><div class="c"><button class="btn" type="button" data-open="logs">Open logs</button><button class="btn" type="button" id="copy-diag">Copy diagnostics</button></div></div>
+        </div>
+          <details class="more" id="debug" hidden><summary>Recording indicator preview (developer menu)</summary>
+            <p class="hint">Shows the indicator in any state with sample text; its buttons answer like the real session. Real dictation waits until the preview is back to idle.</p>
+            <div class="chips" id="debug-states" role="group" aria-label="Show state"></div>
+            <label class="checkline"><input type="checkbox" id="debug-delay"> Show after 3 seconds, so you can click into another app first</label>
+          </details>
+        </div>
+        <div class="group"><h3>About</h3><div class="rows">
+          <div class="row"><div><div class="t" id="about-t">Wren for Windows</div><div class="d" id="about-d"></div></div><div class="c"><button class="btn ghost" type="button" id="quit">Quit Wren</button></div></div>
+        </div>
+          <details class="more"><summary>Not in this build</summary><ul><li>Checking for updates</li><li>Downloading other speech models from Wren (models placed in the data folder’s models folder are used)</li><li>Translation and automatic language detection</li><li>Wake word and automatic voice activation</li><li>Mouse-button shortcuts, pausing or ducking media</li></ul><p class="hint">Listed once here instead of as greyed-out controls on every page.</p></details>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="setup" id="setup" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="su-h">
+    <header><span class="hint" id="su-n">Step 1 of 5</span><ol class="steps" id="su-steps" aria-hidden="true"><li></li><li></li><li></li><li></li><li></li></ol></header>
+    <div class="bd" id="su-bd"></div>
+    <footer><button class="btn ghost" type="button" id="su-back">Back</button><button class="btn primary" type="button" id="su-next">Continue</button></footer>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-t"></span><button type="button" id="toast-u" hidden>Undo</button></div>
+<div class="modal" id="modal" hidden><div class="box" role="alertdialog" aria-modal="true" aria-labelledby="md-h" aria-describedby="md-d" id="md-box"><h3 id="md-h"></h3><div id="md-d"></div><div class="acts" id="md-acts"></div></div></div>
 </body>
 </html>

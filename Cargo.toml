@@ -61,6 +61,7 @@ chacha20poly1305 = "0.11.0"
 getrandom = "0.4.3"
 tauri = "2.13.0"
 tauri-build = "2.8.0"
+tauri-plugin-single-instance = "2.5.5"
 windows = "0.62.2"
 sha2 = "0.11.2"
 # Speech engine (D2). Linked as DLLs (sherpa-onnx-c-api.dll, onnxruntime.dll), see

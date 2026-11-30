@@ -1,9 +1,12 @@
 //! `wren.exe`, the tray app. Resolves the data folder, starts logging, reads settings, opens
-//! the shell window and the (hidden) recording indicator. With the `dictation` feature it also
-//! runs the dictation session. Tray, single instance and the app pages arrive in M5.
+//! history, and starts the tray icon, the app window, the recording indicator and the
+//! dictation session. One copy runs per user; starting it again shows the window.
 //!
 //! Options (besides `--data-dir`):
-//! - `--debug-indicator`: the window shows a menu that puts the indicator in any state.
+//! - `--background`: start in the tray without showing the window (used by start with
+//!   Windows). Setup still shows if it was never finished.
+//! - `--ui-smoke <report.json>`: UI smoke test; see `src/smoke.rs`.
+//! - `--debug-indicator`: Settings shows a menu that puts the indicator in any state.
 //!   Always on in debug builds.
 //! - `--hud-demo`: walks the indicator through every state and exits; used by
 //!   `docs/rewrite/checklists/m4-indicator-check.ps1`.
@@ -12,50 +15,73 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-// Used by the store once the app opens it (M5); until then only its tests call it.
-#[cfg(all(windows, feature = "dictation"))]
+mod commands;
+mod dialog;
 mod dictation;
-#[cfg(windows)]
-#[cfg_attr(not(test), allow(dead_code))]
 mod dpapi;
+mod flyout_place;
+mod health;
 mod indicator;
+mod mic;
+mod smoke;
+mod startup;
+mod state;
+mod transcribe;
+mod tray;
+mod tray_icon;
+mod vocab_io;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tauri::Manager;
 use wren_core::{init_logging, split_data_dir_arg, DataDir, WrenError};
-use wren_store::settings::{Config, SettingsFile};
+use wren_store::settings::{Config, LoadNotice, SettingsFile};
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             tracing::error!(code = error.code(), %error, "startup failed");
-            // M5 replaces this with a proper first-run / recovery window. Until then the
-            // reason goes to stderr (visible in debug builds and when started from a console).
+            // Only reached before any window exists (bad options, no data folder).
             eprintln!("{} {}", error.user_message(), error.next_step());
             ExitCode::from(2)
         }
     }
 }
 
+#[derive(Default)]
 struct Flags {
     debug_indicator: bool,
     hud_demo: bool,
     hud_echo: bool,
+    background: bool,
+    smoke: Option<PathBuf>,
 }
 
 fn flags(rest: &[std::ffi::OsString]) -> Result<Flags, WrenError> {
     let mut flags = Flags {
         debug_indicator: cfg!(debug_assertions),
-        hud_demo: false,
-        hud_echo: false,
+        ..Flags::default()
     };
-    for arg in rest {
+    let mut args = rest.iter();
+    while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--debug-indicator") => flags.debug_indicator = true,
             Some("--hud-demo") => flags.hud_demo = true,
             Some("--hud-echo") => flags.hud_echo = true,
+            Some(startup::BACKGROUND_FLAG) => flags.background = true,
+            Some("--ui-smoke") => match args.next() {
+                Some(path) => flags.smoke = Some(PathBuf::from(path)),
+                None => {
+                    return Err(WrenError::InvalidArgument {
+                        argument: "--ui-smoke".to_owned(),
+                        reason: "needs the path of the report to write".to_owned(),
+                    })
+                }
+            },
             _ => {
                 return Err(WrenError::InvalidArgument {
                     argument: arg.to_string_lossy().into_owned(),
@@ -67,23 +93,17 @@ fn flags(rest: &[std::ffi::OsString]) -> Result<Flags, WrenError> {
     Ok(flags)
 }
 
-fn load_settings(data: &DataDir) -> Config {
+fn load_settings(data: &DataDir) -> (Config, Vec<LoadNotice>) {
     match SettingsFile::in_dir(data.root()).load() {
-        Ok(loaded) => {
-            for notice in &loaded.notices {
-                // M5 shows these with "restore backup / reset".
-                tracing::warn!(?notice, "settings notice");
-            }
-            loaded.config
-        }
+        Ok(loaded) => (loaded.config, loaded.notices),
         Err(error) => {
             tracing::error!(code = error.code(), %error, "settings unreadable; using defaults");
-            Config::default()
+            (Config::default(), Vec::new())
         }
     }
 }
 
-fn run() -> Result<(), WrenError> {
+fn run() -> Result<u8, WrenError> {
     let (data_override, rest) = split_data_dir_arg(std::env::args_os().skip(1))?;
     let flags = flags(&rest)?;
     let data = DataDir::resolve(data_override.as_deref())?;
@@ -97,17 +117,26 @@ fn run() -> Result<(), WrenError> {
         }
     };
     tracing::info!(data_dir = %data.root().display(), "starting");
-    let config = load_settings(&data);
+    let (config, notices) = load_settings(&data);
 
-    #[cfg(all(windows, feature = "dictation"))]
-    let dictation_slot = std::sync::Arc::new(std::sync::Mutex::new(None::<dictation::Dictation>));
-    #[cfg(all(windows, feature = "dictation"))]
-    let slot = std::sync::Arc::clone(&dictation_slot);
+    let dictation_slot = Arc::new(Mutex::new(None::<dictation::Dictation>));
+    let slot = Arc::clone(&dictation_slot);
 
     let hud_demo = flags.hud_demo;
     let hud_echo = flags.hud_echo || flags.hud_demo;
-    let result = tauri::Builder::default()
+    let smoke = flags.smoke.clone();
+    let background = flags.background;
+    let mut builder = tauri::Builder::default();
+    if smoke.is_none() && !hud_demo {
+        // A second start shows the running copy's window instead.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main(app, None);
+        }));
+    }
+    let app = builder
         .manage(indicator::DebugMenu(flags.debug_indicator))
+        .manage(mic::Monitor::default())
+        .manage(mic::Practice::default())
         .invoke_handler(tauri::generate_handler![
             indicator::hud_ready,
             indicator::hud_measured,
@@ -115,11 +144,55 @@ fn run() -> Result<(), WrenError> {
             indicator::debug_indicator_info,
             indicator::debug_indicator_show,
             indicator::debug_indicator_layout,
+            commands::app_info,
+            commands::get_config,
+            commands::update_config,
+            commands::get_status,
+            commands::get_health,
+            commands::get_notices,
+            commands::notice_action,
+            commands::get_suggestions,
+            commands::suggestion_accept,
+            commands::suggestion_dismiss,
+            commands::set_paused,
+            commands::start_dictation,
+            commands::paste_text,
+            commands::microphones,
+            commands::mic_monitor_start,
+            commands::mic_monitor_stop,
+            commands::startup_set,
+            commands::open_place,
+            commands::diagnostics,
+            commands::restart_app,
+            commands::quit_app,
+            commands::show_main,
+            commands::hide_window,
+            commands::flyout_measured,
+            commands::history_page,
+            commands::history_apps,
+            commands::history_delete,
+            commands::history_clear,
+            commands::history_recording,
+            commands::history_stats,
+            commands::format_preview,
+            commands::vocab_import,
+            commands::vocab_export,
+            commands::transcribe_pick,
+            commands::transcribe_start,
+            commands::transcribe_cancel,
+            commands::transcribe_save,
+            commands::setup_done,
+            commands::smoke_report,
+            commands::smoke_resize,
+            commands::practice_start,
+            commands::practice_stop,
+            commands::practice_cancel,
         ])
         .setup(move |app| {
+            let handle = app.handle();
             let dictation = &config.settings.dictation;
             let hud = indicator::start(
-                app.handle(),
+                handle,
                 dictation.shortcut_key,
                 dictation.indicator_position,
                 dictation.indicator_size,
@@ -127,54 +200,114 @@ fn run() -> Result<(), WrenError> {
             )?;
             app.manage(hud.clone());
             if hud_demo {
-                indicator::run_demo(app.handle().clone(), hud);
+                indicator::run_demo(handle.clone(), hud);
                 return Ok(());
             }
-            #[cfg(all(windows, feature = "dictation"))]
-            dictation::start(&data, config.clone(), hud, slot.clone());
-            #[cfg(not(all(windows, feature = "dictation")))]
-            let _ = (&data, hud);
-            Ok(())
-        })
-        .on_window_event(|window, event| {
-            // No tray yet (M5): closing the main window ends the app, even though the hidden
-            // indicator window still exists.
-            if window.label() == "main" {
-                if let tauri::WindowEvent::CloseRequested { .. } = event {
-                    indicator::stop(window.app_handle());
-                    window.app_handle().exit(0);
+            let theme = config.settings.general.theme;
+            let show_window = !background || !config.settings.general.setup_completed;
+            let state = state::App::new(
+                handle.clone(),
+                data.clone(),
+                config.clone(),
+                notices.clone(),
+                hud,
+                smoke.clone(),
+            );
+            state.open_store();
+            app.manage(Arc::clone(&state));
+            // The window is made here, after the state its page asks for (tauri.conf.json
+            // has `"create": false`), so the page never calls a command too early.
+            if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
+                tauri::WebviewWindowBuilder::from_config(handle, config)?.build()?;
+            }
+            tray::create(handle)?;
+            state::apply_theme(handle, theme);
+            state.refresh_tray();
+            dictation::start(Arc::clone(&state), slot.clone());
+
+            // Recordings past the retention period are removed hourly, not only at start.
+            let weak = Arc::downgrade(&state);
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(3600));
+                match weak.upgrade() {
+                    Some(app) => app.apply_retention(),
+                    None => break,
+                }
+            });
+
+            if show_window || smoke.is_some() {
+                if let Some(main) = app.get_webview_window("main") {
+                    let _ = main.show();
+                    let _ = main.set_focus();
                 }
             }
+            if let Some(path) = smoke.clone() {
+                tray::open_flyout_for_check(handle);
+                smoke::watchdog(handle.clone(), path);
+            }
+            Ok(())
         })
-        .run(tauri::generate_context!());
-    #[cfg(all(windows, feature = "dictation"))]
+        .on_window_event(|window, event| match (window.label(), event) {
+            // The window closes to the tray; Quit is in the tray menu and flyout.
+            ("main", tauri::WindowEvent::CloseRequested { api, .. }) => {
+                api.prevent_close();
+                let _ = window.hide();
+                if let Some(monitor) = window.app_handle().try_state::<mic::Monitor>() {
+                    monitor.stop();
+                }
+            }
+            (tray::FLYOUT, tauri::WindowEvent::Focused(false))
+                if window
+                    .app_handle()
+                    .try_state::<Arc<state::App>>()
+                    .is_some_and(|a| a.smoke.is_none()) =>
+            {
+                tray::flyout_blurred(window.app_handle());
+            }
+            _ => {}
+        })
+        .build(tauri::generate_context!())
+        .map_err(|error| WrenError::WindowFailed {
+            reason: error.to_string(),
+        })?;
+    let code = app.run_return(|_app, event| {
+        if let tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } = event
+        {
+            // Windows only close to the tray; the app ends through Quit.
+            api.prevent_exit();
+        }
+    });
     if let Ok(mut slot) = dictation_slot.lock() {
         // Stop the session (cancels any dictation) before the process exits.
         slot.take();
     }
-    if let Err(error) = result {
-        tracing::error!(%error, "tauri runtime failed");
-        return Err(WrenError::WindowFailed {
-            reason: error.to_string(),
-        });
-    }
-    tracing::info!("exited");
-    Ok(())
+    tracing::info!(code, "exited");
+    Ok(u8::try_from(code).unwrap_or(1))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn os(args: &[&str]) -> Vec<std::ffi::OsString> {
+        args.iter().map(std::ffi::OsString::from).collect()
+    }
+
     #[test]
-    fn unknown_options_are_refused() {
-        let rest = vec![std::ffi::OsString::from("--nope")];
-        assert!(flags(&rest).is_err());
-        let rest = vec![
-            std::ffi::OsString::from("--debug-indicator"),
-            std::ffi::OsString::from("--hud-demo"),
-        ];
-        let f = flags(&rest).unwrap_or_else(|e| panic!("{e}"));
-        assert!(f.debug_indicator && f.hud_demo);
+    fn options_are_strict() {
+        assert!(flags(&os(&["--nope"])).is_err());
+        assert!(flags(&os(&["--ui-smoke"])).is_err());
+        let f = flags(&os(&[
+            "--debug-indicator",
+            "--hud-demo",
+            "--background",
+            "--ui-smoke",
+            "r.json",
+        ]))
+        .unwrap_or_else(|e| panic!("{e}"));
+        assert!(f.debug_indicator && f.hud_demo && f.background);
+        assert_eq!(f.smoke, Some(PathBuf::from("r.json")));
     }
 }

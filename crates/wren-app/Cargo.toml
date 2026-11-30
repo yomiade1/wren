@@ -14,15 +14,11 @@ name = "wren"
 path = "src/main.rs"
 
 [features]
-# Real dictation in the app (keyboard hook, microphone, speech engine, insertion). Off by
-# default until the installer bundles the speech engine's DLLs (see src/dictation.rs).
-dictation = [
-    "dep:wren-audio",
-    "dep:wren-input",
-    "dep:wren-insert",
-    "dep:wren-speech",
-    "wren-speech/sherpa",
-]
+default = ["dictation"]
+# Real dictation (the sherpa-onnx speech engine). On by default; the installer bundles the
+# engine's DLLs and the bundled model (tauri.conf.json, bundle.resources). Without it the
+# app runs but says it cannot dictate.
+dictation = ["wren-speech/sherpa"]
 
 [build-dependencies]
 tauri-build = { workspace = true, features = [] }
@@ -32,19 +28,26 @@ wren-core.workspace = true
 wren-hud.workspace = true
 wren-session.workspace = true
 wren-store.workspace = true
-tauri = { workspace = true, features = [] }
+tauri = { workspace = true, features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance.workspace = true
+serde_json.workspace = true
+wren-formatter.workspace = true
 serde.workspace = true
 tracing.workspace = true
-wren-audio = { workspace = true, optional = true }
-wren-input = { workspace = true, optional = true }
-wren-insert = { workspace = true, optional = true }
-wren-speech = { workspace = true, optional = true }
+wren-audio.workspace = true
+wren-input.workspace = true
+wren-insert.workspace = true
+wren-speech.workspace = true
 
 # DPAPI key protection for the store (src/dpapi.rs).
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security_Cryptography",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
 ] }
 
 [dev-dependencies]

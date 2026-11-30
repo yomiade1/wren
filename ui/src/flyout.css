@@ -1,0 +1,17 @@
+/* The tray flyout: the window is exactly the panel, so the panel fills it. */
+.flyout-body{background:var(--surface);overflow:hidden}
+.fly{background:var(--surface);border:1px solid var(--line-strong);display:flex;flex-direction:column;min-height:100%}
+.fly>*{padding:12px 14px}
+.fly>*+*{border-top:1px solid var(--line)}
+.fly .hd{display:flex;align-items:center;gap:10px}
+.fly .hd img{width:26px;height:26px;border-radius:6px}
+.fly .hd b{font:400 19px/1 var(--f-display);margin-right:auto}
+.fly .go{display:flex;flex-direction:column;gap:8px}
+.fly .go .btn{min-height:40px;justify-content:space-between;padding-inline:14px}
+.fly .go .lead{display:flex;gap:8px;align-items:center}
+.fly .last p{margin:4px 0 8px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.fly h4{font-size:11.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--fg-3)}
+.fly .rc{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:4px 0}
+.fly .rc span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fly .ft{display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between;background:var(--surface-2);margin-top:auto}
+.fly .toast{bottom:8px}

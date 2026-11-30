@@ -544,6 +544,25 @@ impl History {
             .map_err(|error| self.failed(error))
     }
 
+    /// Totals for entries dictated in `[from_ms, to_ms)`. The app asks for one range per
+    /// local calendar day; the store does not know the time zone.
+    pub fn stats_between(&self, from_ms: i64, to_ms: i64) -> Result<Stats, WrenError> {
+        self.connection
+            .query_row(
+                "SELECT COUNT(*), COALESCE(SUM(word_count), 0), COALESCE(SUM(duration_ms), 0)
+                 FROM entries WHERE created_at_ms >= ?1 AND created_at_ms < ?2",
+                [from_ms, to_ms],
+                |row| {
+                    Ok(Stats {
+                        dictations: unsigned(row.get(0)?),
+                        words: unsigned(row.get(1)?),
+                        duration_ms: unsigned(row.get(2)?),
+                    })
+                },
+            )
+            .map_err(|error| self.failed(error))
+    }
+
     /// Flushes the journal into the database so deleted text does not linger there.
     fn settle(&self) {
         let result: rusqlite::Result<()> =
@@ -941,6 +960,24 @@ mod tests {
         assert_eq!(stats.dictations, 1_000);
         assert_eq!(stats.words, 400_000);
         assert_eq!(stats.duration_ms, 2_000_000);
+    }
+
+    #[test]
+    fn stats_between_counts_only_the_range() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut history = open(dir.path());
+        for at in [100, 199, 200, 299, 300] {
+            history
+                .add(&entry("one two three", "Notes", at))
+                .expect("add");
+        }
+        let day = history.stats_between(200, 300).expect("stats");
+        assert_eq!(day.dictations, 2);
+        assert_eq!(day.words, 6);
+        assert_eq!(
+            history.stats_between(400, 500).expect("stats").dictations,
+            0
+        );
     }
 
     #[test]

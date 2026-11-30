@@ -17,7 +17,8 @@ release work (milestone 8), together with the milestone 2 and 3 checklists.
 
 In milestone 4 the Wren app itself shows the indicator. You can see every state in two ways:
 
-- **Debug menu.** The Wren window has a "Recording indicator preview" panel with one button
+- **Debug menu.** In Wren, **Settings › Diagnostics › Recording indicator preview** (development
+  builds; since milestone 5) has one button
   per state. The preview uses sample text and an app called "Wren preview", and its buttons
   work like the real thing. You don't need to speak.
 - **Real use.** Hold **Right Ctrl**, speak, let go. The real microphone, speech engine and
@@ -43,10 +44,12 @@ If you did the milestone 2 or 3 checklist, the speech files are already there; o
 
 ```
 npm --prefix ui run build
-cargo run -p wren-app --features dictation -- --data-dir $env:TEMP\wren-m4
+cargo run -p wren-app -- --data-dir $env:TEMP\wren-m4
 ```
 
-The first build takes a few minutes. The Wren window opens with the debug panel. A second
+The first build takes a few minutes. The Wren window opens with first-run setup; finish it
+(turn "Start Wren when I sign in" off on the last step). The debug panel is under Settings ›
+Diagnostics. A second
 or two later dictation is ready.
 
 `--data-dir $env:TEMP\wren-m4` keeps this test's settings and history in a temporary folder,
@@ -55,8 +58,10 @@ not in your real Wren folder. To change a setting for a check, close Wren, edit
 Wren again with the same command. For example, to turn on review:
 
 ```
-{ "dictation": { "review_before_insert": true } }
+{ "settings": { "dictation": { "review_before_insert": true } } }
 ```
+
+Since milestone 5 the same settings can be changed on Wren's Dictation page instead.
 
 **Important:** while Wren is running, holding **Right Ctrl** starts dictation in *every* app.
 Close the Wren window when you are done.
@@ -112,7 +117,7 @@ Use Notepad as the target. Close Wren, set this in `%TEMP%\wren-m4\settings.json
 it again:
 
 ```
-{ "dictation": { "shortcut_mode": "hold_and_lock" } }
+{ "settings": { "dictation": { "shortcut_mode": "hold_and_lock" } } }
 ```
 
 1. **Listening and live caption:** hold Right Ctrl and say a sentence of 10 words or more,
@@ -145,7 +150,7 @@ review.
 2. Open Notepad on the second monitor and use the debug menu (Show after 3 seconds,
    Listening, then click into Notepad). Then do the same with Notepad on the first monitor.
 3. Try Review too, and real dictation once on each monitor.
-4. In the debug panel, try each **Position** and the three **Sizes** on both monitors.
+4. On Wren's **Dictation** page, try each **Position** and the three **Sizes** on both monitors.
 5. Put the scale back.
 
 **Pass if:** on each monitor the indicator is on the same screen as Notepad, sharp (not
