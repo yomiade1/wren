@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wren recording indicator</title>
+  <link rel="stylesheet" href="indicator.css">
+  <script type="module" src="indicator.js"></script>
+</head>
+<body>
+  <!-- Drawn by indicator.ts from the view the HUD thread sends (crates/wren-hud/src/view.rs).
+       Layout and copy follow the "Recording indicator" surface of
+       docs/proposal/wren-ui-prototype.html. -->
+  <div class="hud" id="hud" hidden>
+    <div class="top">
+      <span class="icon" id="icon" aria-hidden="true"></span>
+      <span class="lbl" id="title"></span>
+      <span class="meta" id="meta"></span>
+    </div>
+    <div class="cap2" id="caption" aria-hidden="true" hidden><span id="caption-text"></span></div>
+    <p class="detail" id="detail" hidden></p>
+    <div id="editor" hidden>
+      <label class="vh" for="text">Dictated text</label>
+      <textarea id="text" spellcheck="true"></textarea>
+    </div>
+    <p class="kept" id="kept" hidden></p>
+    <div class="acts" id="acts"></div>
+  </div>
+  <!-- The only live region: one sentence per state, so screen readers hear state changes
+       but not every word of the live caption. -->
+  <div class="vh" id="announce" role="status" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
