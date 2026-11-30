@@ -25,6 +25,7 @@ default-members = [
     "crates/wren-audio",
     "crates/wren-input",
     "crates/wren-insert",
+    "crates/wren-hud",
 ]
 
 [workspace.package]
@@ -44,6 +45,8 @@ wren-audio = { path = "crates/wren-audio" }
 wren-speech = { path = "crates/wren-speech" }
 wren-input = { path = "crates/wren-input" }
 wren-insert = { path = "crates/wren-insert" }
+wren-session = { path = "crates/wren-session" }
+wren-hud = { path = "crates/wren-hud" }
 
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

@@ -12,6 +12,24 @@
     <h1 id="title" class="brand">Wren</h1>
     <p class="lede">Wren 2.0 is being rebuilt. This is the empty app window; pages arrive in a later milestone.</p>
     <p class="meta">Version <span id="version">unknown</span></p>
+    <section class="debug" id="debug" aria-labelledby="debug-h" hidden>
+      <h2 id="debug-h">Recording indicator preview</h2>
+      <p class="meta">Developer menu (<code>--debug-indicator</code>). Shows the indicator in any state with sample text; its buttons answer like the real session. Real dictation waits until the preview is back to idle.</p>
+      <div class="chips" id="debug-states" role="group" aria-label="Show state"></div>
+      <label class="check"><input type="checkbox" id="debug-delay"> Show after 3 seconds, so you can click into another app first</label>
+      <div class="row">
+        <label>Position
+          <select id="debug-position">
+            <option value="top_edge">Top edge</option><option value="top_left">Top left</option><option value="top_center">Top center</option><option value="top_right">Top right</option>
+            <option value="bottom_left">Bottom left</option><option value="bottom_center">Bottom center</option><option value="bottom_right">Bottom right</option>
+          </select>
+        </label>
+        <label>Size
+          <select id="debug-size"><option value="compact">Compact</option><option value="regular" selected>Regular</option><option value="large">Large</option></select>
+        </label>
+      </div>
+      <p class="meta">Position and size here last until Wren closes; they are not saved.</p>
+    </section>
   </main>
 </body>
 </html>

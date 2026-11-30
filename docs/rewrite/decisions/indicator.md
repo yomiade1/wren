@@ -60,3 +60,28 @@ Result on Windows 11 (build 26300), one 2560×1440 monitor at 100%, Tauri 2.13.0
 - **Review editor.** The review state (R16) must take focus on purpose and give it back afterwards. A `focusable(false)` window can't do that. M4 should either toggle focusability (`set_focusable(true)`, then `SetForegroundWindow`) or use a second, focusable window for review. Neither was tried here.
 - **Transparency and rounded corners.** The spike used an opaque window. Transparent windows with WebView2 have known hit-testing and performance caveats; try it in M4 or keep the window opaque.
 - **Elevated foreground apps.** Top-most z-order over an elevated window, and UIA from a non-elevated Narrator, were not tested.
+
+## M4 outcome (2026-11-30)
+
+The real indicator is built on this answer: `crates/wren-hud` (view, controller, placement,
+Win32 focus and monitor helpers), `crates/wren-app/src/indicator.rs` (the window and its
+thread) and `ui/src/indicator.*` (the page). What happened to the open points above:
+
+- **Review editor:** one window. Review calls `set_focusable(true)` and then
+  `SetForegroundWindow`, falling back to joining the foreground thread's input queue for the
+  call (`wren_hud::windows::take_focus`). Tao's own `set_focus` was not used because it taps
+  Alt, which can open the menu bar of the app being dictated into. Focus goes back with
+  `SetForegroundWindow(previous)` before the review command is sent, then the window is made
+  non-focusable again. Checked on Windows by `docs/rewrite/checklists/m4-indicator-check.ps1`
+  (focus taken, the text box focused, typing and Enter work, focus returned to the target).
+- **Narrator:** one visually hidden `role="status"` region carries one sentence per state;
+  the live caption is `aria-hidden`. UI Automation reads each sentence (checked by the
+  script). Hearing Narrator speak them is still a manual check
+  (`checklists/m4-recording-indicator.md`, C); `UiaRaiseNotificationEvent` remains the
+  fallback if it stays silent.
+- **Second monitor:** placement uses the work area and effective DPI of the focused window's
+  monitor, moves the window there before sizing it, and was checked on a second monitor at
+  100%. Different scaling per monitor is a manual check (E).
+- **Transparency:** kept opaque. Windows 11 rounds the corners of a floating indicator
+  through `DWMWA_WINDOW_CORNER_PREFERENCE`; the top-edge position stays square.
+- **Elevated foreground apps:** not tested.

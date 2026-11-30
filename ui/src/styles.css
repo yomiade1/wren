@@ -45,6 +45,15 @@ h1,p{margin:0}
 .lede{color:var(--fg-2);max-width:60ch}
 .meta{color:var(--fg-3);font-size:12.5px}
 
+.debug{margin-top:24px;padding:14px;border:1px dashed var(--line-strong);border-radius:var(--r-m);display:flex;flex-direction:column;gap:10px;max-width:720px}
+.debug h2{font-size:15px;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button,select{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-s);padding:4px 10px;min-height:30px;cursor:pointer}
+.chips button:hover{border-color:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:16px}
+.row label{display:flex;gap:8px;align-items:center}
+.check{display:flex;gap:8px;align-items:center}
+
 @media (forced-colors: active){
   :focus-visible{outline-color:Highlight}
 }

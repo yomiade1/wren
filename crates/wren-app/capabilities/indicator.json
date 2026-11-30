@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "indicator-window",
+  "description": "The recording indicator page: it only listens for the HUD events. Its commands (hud_*) are app commands.",
+  "windows": ["indicator"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

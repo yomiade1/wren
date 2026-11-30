@@ -1,12 +1,33 @@
 [package]
 name = "wren-hud"
-description = "Recording indicator window."
+description = "Recording indicator: what it shows for each session state, when it appears, takes focus and hides, and where it goes on screen."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+wren-core.workspace = true
+wren-insert.workspace = true
+wren-session.workspace = true
+wren-store.workspace = true
+serde.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

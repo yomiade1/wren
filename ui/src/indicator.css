@@ -1,0 +1,71 @@
+/* Recording indicator. Tokens and rules from the HUD part of docs/proposal/wren-ui-prototype.html.
+   The window is opaque in the HUD colour; Windows 11 rounds its corners when it floats. */
+@font-face { font-family: "Geist"; src: url("fonts/Geist.ttf") format("truetype"); font-weight: 100 900; font-display: block; }
+
+:root{
+  --hud-bg:#17131a; --hud-2:#262029; --hud-line:#3a323e; --hud-fg:#f6f2f7; --hud-fg-2:#b9afbe;
+  --hud-accent:#f6699a; --hud-amber:#ffbe76; --hud-ok:#4fd6a4; --hud-warn:#ffc978;
+  --f-ui:"Geist","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --lines:2;
+  color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--hud-bg);color:var(--hud-fg);font:13px/1.4 var(--f-ui);overflow:hidden}
+p{margin:0}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[hidden]{display:none !important}
+
+.hud{width:100%;background:var(--hud-bg);border:1px solid var(--hud-line);padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.hud.edge{border-top:0}
+.top{display:flex;align-items:center;gap:10px;min-height:28px}
+.icon{display:flex;align-items:center;gap:10px;flex:none}
+.lbl{font-weight:600}
+.meta{color:var(--hud-fg-2);font-size:12px;margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cap2{color:var(--hud-fg-2);line-height:1.4;min-height:1.4em;max-height:calc(var(--lines) * 1.4em);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.cap2 b{color:var(--hud-fg);font-weight:500}
+.detail{color:var(--hud-fg-2);line-height:1.4}
+.kept{color:var(--hud-fg);background:var(--hud-2);border:1px solid var(--hud-line);border-radius:8px;padding:6px 10px;max-height:calc(4 * 1.45em + 12px);overflow:auto;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.acts:empty{display:none}
+
+.hb{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:3px 10px;border-radius:7px;border:1px solid var(--hud-line);background:var(--hud-2);color:var(--hud-fg);cursor:pointer;font:500 12.5px var(--f-ui)}
+.hb kbd{font:11px var(--f-ui);border:1px solid var(--hud-line);border-radius:4px;color:var(--hud-fg-2);padding:0 4px}
+.hb.p{background:var(--hud-accent);border-color:var(--hud-accent);color:#1f0a13;font-weight:600}
+.hb.p kbd{color:#1f0a13;border-color:rgba(31,10,19,.4)}
+.hb:hover{filter:brightness(1.12)}
+:focus-visible{outline:2px solid var(--hud-amber);outline-offset:2px}
+
+textarea{width:100%;min-height:64px;max-height:180px;background:var(--hud-2);border:1px solid var(--hud-line);border-radius:8px;color:var(--hud-fg);padding:8px 10px;resize:none;font:13px/1.45 var(--f-ui)}
+
+.rec{width:10px;height:10px;border-radius:50%;background:var(--hud-accent);flex:none;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.wave{display:flex;align-items:center;gap:2px;height:24px;flex:none}
+.wave i{width:3px;border-radius:2px;background:var(--hud-amber);height:15%}
+.wave i:nth-child(odd){background:var(--hud-accent)}
+.meter{display:none;width:60px;height:6px;border-radius:3px;background:var(--hud-2);overflow:hidden;flex:none}
+.meter i{display:block;height:100%;width:0;background:var(--hud-accent)}
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--hud-line);border-top-color:var(--hud-amber);animation:sp .8s linear infinite;flex:none}
+@keyframes sp{to{rotate:360deg}}
+.glyph{width:18px;height:18px;flex:none}
+.ok{color:var(--hud-ok)} .warn{color:var(--hud-warn)}
+
+/* Reduced motion (Windows: Settings › Accessibility › Visual effects › Animation effects off):
+   no pulsing, no spinning, and a plain level bar instead of the moving wave. */
+@media (prefers-reduced-motion: reduce){
+  .rec,.spin{animation:none}
+  .spin{border-top-color:var(--hud-line);border-color:var(--hud-amber)}
+  .wave{display:none}
+  .meter{display:block}
+}
+
+/* High contrast: system colours only. */
+@media (forced-colors: active){
+  html,body,.hud{background:Canvas;color:CanvasText}
+  .hud,.kept,textarea,.hb{border-color:CanvasText}
+  .meta,.cap2,.detail{color:CanvasText}
+  .hb{background:ButtonFace;color:ButtonText;border-color:ButtonText}
+  .hb.p{background:Highlight;color:HighlightText;border-color:Highlight}
+  .rec,.wave i,.meter i{background:Highlight;forced-color-adjust:none}
+  :focus-visible{outline-color:Highlight}
+}

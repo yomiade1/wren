@@ -9,7 +9,7 @@ const dist = join(ui, "dist");
 const fonts = join(ui, "..", "assets", "Fonts");
 
 mkdirSync(join(dist, "fonts"), { recursive: true });
-for (const file of ["index.html", "styles.css"]) cpSync(join(ui, "src", file), join(dist, file));
+for (const file of ["index.html", "styles.css", "indicator.html", "indicator.css"]) cpSync(join(ui, "src", file), join(dist, file));
 for (const file of ["Geist.ttf", "DMSerifDisplay-Regular.ttf", "LICENSE-Geist-OFL.txt", "LICENSE-DMSerifDisplay-OFL.txt"]) {
   cpSync(join(fonts, file), join(dist, "fonts", file));
 }

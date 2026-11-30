@@ -13,17 +13,35 @@ default-run = "wren"
 name = "wren"
 path = "src/main.rs"
 
+[features]
+# Real dictation in the app (keyboard hook, microphone, speech engine, insertion). Off by
+# default until the installer bundles the speech engine's DLLs (see src/dictation.rs).
+dictation = [
+    "dep:wren-audio",
+    "dep:wren-input",
+    "dep:wren-insert",
+    "dep:wren-speech",
+    "wren-speech/sherpa",
+]
+
 [build-dependencies]
 tauri-build = { workspace = true, features = [] }
 
 [dependencies]
 wren-core.workspace = true
+wren-hud.workspace = true
+wren-session.workspace = true
+wren-store.workspace = true
 tauri = { workspace = true, features = [] }
+serde.workspace = true
 tracing.workspace = true
+wren-audio = { workspace = true, optional = true }
+wren-input = { workspace = true, optional = true }
+wren-insert = { workspace = true, optional = true }
+wren-speech = { workspace = true, optional = true }
 
 # DPAPI key protection for the store (src/dpapi.rs).
 [target.'cfg(windows)'.dependencies]
-wren-store.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security_Cryptography",
