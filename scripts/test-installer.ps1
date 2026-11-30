@@ -310,3 +310,6 @@ if ($failures.Count) {
     $failures | ForEach-Object { Write-Host "  FAIL  $_" -ForegroundColor Red }
     exit 1
 }
+# Explicitly: some checks run programs expected to fail (`wren-cli status` exits 3), and a
+# caller such as GitHub's pwsh step would otherwise exit with that last code.
+exit 0
