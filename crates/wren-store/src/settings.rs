@@ -15,7 +15,7 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use wren_core::WrenError;
+use wren_core::{ShortcutKey, WrenError};
 use wren_formatter::{Category, FormatOptions, PolishLevel, Tone, Vocabulary};
 
 use crate::files::{atomic_write, backup_path, quarantine, read_limited, Backup, MAX_JSON_BYTES};
@@ -108,8 +108,8 @@ pub struct General {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Dictation {
-    /// Name of the dictation key. M3 replaces this with the key enum shared with the hook.
-    pub shortcut_key: String,
+    /// The dictation key. The same enum the keyboard hook uses (finding R3).
+    pub shortcut_key: ShortcutKey,
     pub shortcut_mode: ShortcutMode,
     /// Windows audio endpoint ID. `None` follows the Windows default device.
     pub microphone: Option<String>,
@@ -128,7 +128,7 @@ pub struct Dictation {
 impl Default for Dictation {
     fn default() -> Self {
         Self {
-            shortcut_key: "RightCtrl".to_owned(),
+            shortcut_key: ShortcutKey::default(),
             shortcut_mode: ShortcutMode::default(),
             microphone: None,
             sound_cues: true,
@@ -365,10 +365,6 @@ impl Config {
             "dictation.max_session_seconds",
             &mut adjusted,
         );
-        if dictation.shortcut_key.trim().is_empty() {
-            dictation.shortcut_key = Dictation::default().shortcut_key;
-            adjusted.push("dictation.shortcut_key".to_owned());
-        }
         if dictation
             .microphone
             .as_deref()
@@ -776,7 +772,10 @@ mod tests {
             !config.settings.formatting.fuzzy_terms,
             "fuzzy correction is opt-in"
         );
-        assert_eq!(config.settings.dictation.shortcut_key, "RightCtrl");
+        assert_eq!(
+            config.settings.dictation.shortcut_key,
+            ShortcutKey::RightCtrl
+        );
         assert_eq!(config.settings.dictation.microphone, None);
     }
 
@@ -908,7 +907,7 @@ mod tests {
         let (_dir, settings) = file();
         fs::write(
             settings.path(),
-            r#"{"version":1,"settings":{"dictation":{"silence_stop_ms":5,"max_session_seconds":99999,"shortcut_key":"  "},
+            r#"{"version":1,"settings":{"dictation":{"silence_stop_ms":5,"max_session_seconds":99999},
                 "speech":{"language":"not a tag!"}}}"#,
         )
         .expect("write");
@@ -916,14 +915,39 @@ mod tests {
         let dictation = &loaded.config.settings.dictation;
         assert_eq!(dictation.silence_stop_ms, Some(200));
         assert_eq!(dictation.max_session_seconds, 600);
-        assert_eq!(dictation.shortcut_key, "RightCtrl");
         assert_eq!(loaded.config.settings.speech.language, "en");
         let [LoadNotice::Adjusted { fields }] = loaded.notices.as_slice() else {
             panic!("expected one adjusted notice, got {:?}", loaded.notices);
         };
-        assert_eq!(fields.len(), 4, "{fields:?}");
+        assert_eq!(fields.len(), 3, "{fields:?}");
         // The cleaned file was written, so the next load is quiet.
         assert!(settings.load().expect("load").notices.is_empty());
+    }
+
+    #[test]
+    fn shortcut_keys_load_by_id_and_unknown_names_reset_to_right_ctrl() {
+        // Finding R3: legacy settings stored "F23 (Copilot)", which matched no key.
+        let (_dir, settings) = file();
+        for (stored, expected) in [
+            ("\"f23\"", ShortcutKey::F23),
+            ("\"caps_lock\"", ShortcutKey::CapsLock),
+            ("\"F23 (Copilot)\"", ShortcutKey::RightCtrl),
+            ("\"  \"", ShortcutKey::RightCtrl),
+            ("7", ShortcutKey::RightCtrl),
+        ] {
+            fs::write(
+                settings.path(),
+                format!(
+                    r#"{{"version":1,"settings":{{"dictation":{{"shortcut_key":{stored}}}}}}}"#
+                ),
+            )
+            .expect("write");
+            let loaded = settings.load().expect("load");
+            assert_eq!(
+                loaded.config.settings.dictation.shortcut_key, expected,
+                "{stored}"
+            );
+        }
     }
 
     #[test]

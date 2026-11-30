@@ -107,6 +107,40 @@ pub enum WrenError {
     #[error("cancelled")]
     Cancelled,
 
+    /// The keyboard hook that listens for the dictation key could not be installed, or
+    /// Windows removed it and it could not be put back.
+    #[error("shortcut unavailable: {reason}")]
+    ShortcutUnavailable { reason: String },
+
+    /// There was no window to insert into (for example the desktop had focus).
+    #[error("no insertion target")]
+    NoTarget,
+
+    /// Focus moved to another window or field between dictating and inserting.
+    #[error("insertion target changed")]
+    TargetChanged,
+
+    /// The focused field is a password field. Wren never types into one.
+    #[error("insertion target is a password field")]
+    PasswordField,
+
+    /// The target runs with higher rights than Wren (as administrator), so Windows drops
+    /// Wren's keystrokes (finding S7).
+    #[error("insertion target is elevated")]
+    TargetElevated,
+
+    /// The focused field could not be identified, so it could not be checked.
+    #[error("insertion target could not be verified")]
+    TargetUnverified,
+
+    /// The clipboard stayed locked by another app and typing the text was not possible.
+    #[error("clipboard busy")]
+    ClipboardBusy,
+
+    /// Windows rejected the synthetic keystrokes.
+    #[error("input rejected: {reason}")]
+    InputRejected { reason: String },
+
     /// Any other file-system failure, with what Wren was doing at the time.
     #[error("{context} failed for {path:?}: {source}")]
     Io {
@@ -142,6 +176,14 @@ impl WrenError {
             Self::EngineFailed { .. } => "engine_failed",
             Self::NoSpeech => "no_speech",
             Self::Cancelled => "cancelled",
+            Self::ShortcutUnavailable { .. } => "shortcut_unavailable",
+            Self::NoTarget => "no_target",
+            Self::TargetChanged => "target_changed",
+            Self::PasswordField => "password_field",
+            Self::TargetElevated => "target_elevated",
+            Self::TargetUnverified => "target_unverified",
+            Self::ClipboardBusy => "clipboard_busy",
+            Self::InputRejected { .. } => "input_rejected",
             Self::Io { .. } => "io",
         }
     }
@@ -197,6 +239,22 @@ impl WrenError {
             Self::EngineFailed { .. } => "Speech recognition stopped working.".to_owned(),
             Self::NoSpeech => "Wren didn't hear any speech.".to_owned(),
             Self::Cancelled => "Cancelled.".to_owned(),
+            Self::ShortcutUnavailable { .. } => "Wren's dictation key isn't working.".to_owned(),
+            Self::NoTarget => "There was no app to paste into.".to_owned(),
+            Self::TargetChanged => {
+                "The cursor moved to a different field, so Wren didn't paste.".to_owned()
+            }
+            Self::PasswordField => "Wren doesn't type into password fields.".to_owned(),
+            Self::TargetElevated => {
+                "Windows doesn't let Wren type into apps running as administrator.".to_owned()
+            }
+            Self::TargetUnverified => {
+                "Wren couldn't check the field you're typing in, so it didn't paste.".to_owned()
+            }
+            Self::ClipboardBusy => {
+                "Another app is holding the clipboard, so Wren couldn't paste.".to_owned()
+            }
+            Self::InputRejected { .. } => "Windows didn't accept Wren's keystrokes.".to_owned(),
             Self::Io { path, .. } => format!("Wren couldn't read or write {}.", path.display()),
         }
     }
@@ -252,6 +310,18 @@ impl WrenError {
                 "Check that the right microphone is chosen, or that the file contains speech."
             }
             Self::Cancelled => "Nothing was changed.",
+            Self::ShortcutUnavailable { .. } => {
+                "Restart Wren. If it keeps happening, choose another key in Settings."
+            }
+            Self::NoTarget | Self::TargetChanged | Self::TargetUnverified => {
+                "Click where the text should go, then paste it with Ctrl+V."
+            }
+            Self::PasswordField => "Type the password yourself.",
+            Self::TargetElevated => "Click in that app and paste the text yourself with Ctrl+V.",
+            Self::ClipboardBusy => "Try again in a moment, or copy the text from History.",
+            Self::InputRejected { .. } => {
+                "Click where the text should go and paste it yourself with Ctrl+V."
+            }
             Self::Io { .. } => {
                 "Check that the file isn't open elsewhere and that you can write to its folder."
             }
@@ -340,6 +410,18 @@ mod tests {
             },
             WrenError::NoSpeech,
             WrenError::Cancelled,
+            WrenError::ShortcutUnavailable {
+                reason: "hook".into(),
+            },
+            WrenError::NoTarget,
+            WrenError::TargetChanged,
+            WrenError::PasswordField,
+            WrenError::TargetElevated,
+            WrenError::TargetUnverified,
+            WrenError::ClipboardBusy,
+            WrenError::InputRejected {
+                reason: "uipi".into(),
+            },
             WrenError::Io {
                 context: "write settings",
                 path: "C:/x".into(),

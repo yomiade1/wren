@@ -29,6 +29,17 @@ jobs:
       - name: Fetch speech engine and bundled model (SHA-256 pinned)
         shell: pwsh
         run: ./scripts/fetch-deps.ps1
+      - name: Unpack the speech engine again
+        # sherpa-onnx-sys's build script unpacks the engine into target/sherpa-onnx-prebuilt
+        # and copies its DLLs beside the binaries. rust-cache restores the build script as
+        # done but not those files, so linking fails with LNK1181 on every cached run.
+        # Cleaning just this package makes the script run again (from .deps/dl, no download).
+        # The script skips unpacking when the lib folder exists, and the cache restores that
+        # folder without the import library, so remove it too.
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force target/sherpa-onnx-prebuilt -ErrorAction SilentlyContinue
+          cargo clean -p sherpa-onnx-sys
       - name: Install UI dependencies
         run: npm ci --prefix ui
       - name: Build UI
@@ -66,7 +77,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Without -p or --workspace, cargo uses default-members in Cargo.toml: the crates that must
       # build on Linux (wren-core, wren-formatter, wren-store, wren-session, wren-speech without
-      # the sherpa engine, and wren-audio's platform-neutral parts).
+      # the sherpa engine, and the platform-neutral parts of wren-audio, wren-input and wren-insert).
       - name: cargo clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: cargo test
