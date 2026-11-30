@@ -34,7 +34,12 @@ jobs:
         # and copies its DLLs beside the binaries. rust-cache restores the build script as
         # done but not those files, so linking fails with LNK1181 on every cached run.
         # Cleaning just this package makes the script run again (from .deps/dl, no download).
-        run: cargo clean -p sherpa-onnx-sys
+        # The script skips unpacking when the lib folder exists, and the cache restores that
+        # folder without the import library, so remove it too.
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force target/sherpa-onnx-prebuilt -ErrorAction SilentlyContinue
+          cargo clean -p sherpa-onnx-sys
       - name: Install UI dependencies
         run: npm ci --prefix ui
       - name: Build UI
