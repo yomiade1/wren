@@ -845,11 +845,23 @@ mod tests {
         let listener = bind(&scope);
         let sddl = listener.security().unwrap_or_else(|e| panic!("{e}"));
         let me = Identity::current().unwrap_or_else(|e| panic!("{e}"));
-        assert!(sddl.starts_with(&format!("O:{}", me.sid)), "{sddl}");
+        // SDDL writes some well-known accounts as aliases: the built-in Administrator
+        // (RID 500, as on CI runners) is `LA`.
+        let mut names = vec![me.sid.clone()];
+        if me.sid.ends_with("-500") {
+            names.push("LA".to_owned());
+        }
+        assert!(
+            names.iter().any(|n| sddl.starts_with(&format!("O:{n}D:"))),
+            "{sddl}"
+        );
         assert!(sddl.contains("D:P"), "DACL must be protected: {sddl}");
         assert!(sddl.contains(";;;NU)") && sddl.contains("(D;"), "{sddl}");
         assert_eq!(sddl.matches("(A;").count(), 1, "one allow entry: {sddl}");
-        assert!(sddl.contains(&format!(";;;{})", me.sid)), "{sddl}");
+        assert!(
+            names.iter().any(|n| sddl.contains(&format!(";;;{n})"))),
+            "{sddl}"
+        );
     }
 
     #[test]
