@@ -63,6 +63,9 @@ chacha20poly1305 = "0.11.0"
 getrandom = "0.4.3"
 tauri = "2.13.0"
 tauri-build = "2.8.0"
+# In-app updates (D4, M7): minisign-signed NSIS installers from GitHub Releases. No zip: the
+# installer itself is the update artefact.
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
 windows = "0.62.2"
 sha2 = "0.11.2"
 # Speech engine (D2). Linked as DLLs (sherpa-onnx-c-api.dll, onnxruntime.dll), see

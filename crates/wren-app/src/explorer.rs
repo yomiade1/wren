@@ -13,7 +13,7 @@
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, WIN32_ERROR};
 use windows::Win32::System::Registry::{
-    RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
+    RegDeleteTreeW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
 };
 
 /// Opens Wren on the Transcribe page with this file.
@@ -131,10 +131,37 @@ pub fn ensure() -> Result<bool, String> {
     ensure_at(CLASSES, &exe.display().to_string())
 }
 
+/// Deletes the verb for every extension where it points at `exe`; a verb pointing at another
+/// copy of Wren is left alone. Returns how many were removed.
+fn remove_at(base: &str, exe: &str) -> Result<usize, String> {
+    let ours = command_for(exe);
+    let mut removed = 0;
+    for ext in wren_audio::SUPPORTED_EXTENSIONS {
+        let key = verb_key(base, ext);
+        match get(&format!(r"{key}\command"), "")? {
+            Some(found) if found.eq_ignore_ascii_case(&ours) => {
+                let wide = HSTRING::from(key.as_str());
+                // SAFETY: valid string; deletes only Wren's own verb key.
+                let status = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(wide.as_ptr())) };
+                if status != WIN32_ERROR(0) && status != ERROR_FILE_NOT_FOUND {
+                    return Err(format!("registry error {}", status.0));
+                }
+                removed += 1;
+            }
+            _ => {}
+        }
+    }
+    Ok(removed)
+}
+
+/// Removes the verb where it points at `exe` (the uninstallers, `install.rs`).
+pub fn remove(exe: &str) -> Result<usize, String> {
+    remove_at(CLASSES, exe)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::System::Registry::RegDeleteTreeW;
 
     /// A private registry location instead of `Software\Classes`.
     struct TestKey(String);
@@ -188,5 +215,14 @@ mod tests {
         assert_eq!(registered_at(&base.0, moved), Ok(false));
         assert_eq!(ensure_at(&base.0, moved), Ok(true));
         assert_eq!(registered_at(&base.0, moved), Ok(true));
+
+        // Uninstalling the old copy leaves the moved copy's verb alone; the moved copy's own
+        // uninstall removes every one of them.
+        assert_eq!(remove_at(&base.0, exe), Ok(0));
+        assert_eq!(registered_at(&base.0, moved), Ok(true));
+        let count = wren_audio::SUPPORTED_EXTENSIONS.len();
+        assert_eq!(remove_at(&base.0, &moved.to_uppercase()), Ok(count));
+        assert_eq!(get(&verb_key(&base.0, "wav"), ""), Ok(None));
+        assert_eq!(remove_at(&base.0, moved), Ok(0), "nothing left");
     }
 }

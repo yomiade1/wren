@@ -208,8 +208,10 @@
         </div>
         <div class="group"><h3>About</h3><div class="rows">
           <div class="row"><div><div class="t" id="about-t">Wren for Windows</div><div class="d" id="about-d"></div></div><div class="c"><button class="btn ghost" type="button" id="quit">Quit Wren</button></div></div>
+          <div class="row"><div><div class="t">Updates</div><div class="d" id="update-d" aria-live="polite"></div></div><div class="c"><button class="btn" type="button" id="update-check" hidden>Check for updates</button><button class="btn primary" type="button" id="update-install" hidden>Install and restart</button></div></div>
+          <div class="row" id="update-auto" hidden><div><div class="t">Check for updates once a day</div><div class="d">Wren asks GitHub for the newest version number. Nothing you dictate is sent.</div></div><div class="c"><input class="sw" type="checkbox" data-set="settings.general.check_for_updates" aria-label="Check for updates once a day"></div></div>
         </div>
-          <details class="more"><summary>Not in this build</summary><ul><li>Checking for updates</li><li>Downloading other speech models from Wren (models placed in the data folder’s models folder are used)</li><li>Translation and automatic language detection</li><li>Wake word and automatic voice activation</li><li>Mouse-button shortcuts, pausing or ducking media</li></ul><p class="hint">Listed once here instead of as greyed-out controls on every page.</p></details>
+          <details class="more"><summary>Not in this build</summary><ul><li>Downloading other speech models from Wren (models placed in the data folder’s models folder are used)</li><li>Translation and automatic language detection</li><li>Wake word and automatic voice activation</li><li>Mouse-button shortcuts, pausing or ducking media</li></ul><p class="hint">Listed once here instead of as greyed-out controls on every page.</p></details>
         </div>
       </section>
     </main>

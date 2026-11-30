@@ -22,6 +22,12 @@ impl DataDir {
         Self::resolve_with(override_dir, |key| std::env::var_os(key))
     }
 
+    /// Where the usual data folder is (`%LOCALAPPDATA%\Wren` on Windows), without creating
+    /// it. For the uninstaller, which may delete it.
+    pub fn default_location() -> Result<PathBuf, WrenError> {
+        default_root(&|key| std::env::var_os(key))
+    }
+
     /// As [`DataDir::resolve`], with the environment supplied by the caller (for tests).
     pub fn resolve_with(
         override_dir: Option<&Path>,

@@ -163,6 +163,34 @@ pub fn set(on: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Removes the Run value (and its Task Manager switch) when it starts `exe`; one that starts
+/// another copy of Wren is left alone. Returns whether it was removed. For the uninstallers.
+pub fn remove_if_ours(exe: &str) -> Result<bool, String> {
+    let run = match get(RUN, RRF_RT_REG_SZ)? {
+        Some(bytes) => utf16_string(&bytes),
+        None => return Ok(false),
+    };
+    if !exe_of(&run).eq_ignore_ascii_case(exe) {
+        return Ok(false);
+    }
+    let value = HSTRING::from(VALUE);
+    for key in [RUN, APPROVED] {
+        let key = HSTRING::from(key);
+        // SAFETY: valid strings. A missing value is fine.
+        let status = unsafe {
+            RegDeleteKeyValueW(
+                HKEY_CURRENT_USER,
+                PCWSTR(key.as_ptr()),
+                PCWSTR(value.as_ptr()),
+            )
+        };
+        if status != WIN32_ERROR(0) && status != ERROR_FILE_NOT_FOUND {
+            return Err(format!("registry error {}", status.0));
+        }
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

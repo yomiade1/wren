@@ -27,6 +27,9 @@ Recorded 2026-11-28 on the owner's Windows PC, where M0 was built and run. Versi
 | chacha20poly1305, getrandom | 0.11.0, 0.4.3 | `Cargo.toml` (M1: optional encryption of history and recordings) |
 | sha2 | 0.11.2 | `Cargo.toml` (M2: model file verification) |
 | sherpa-onnx | 2.0.3, `shared` feature | `Cargo.toml` (M2: speech engine, see `engine.md`). Prebuilt library archive and models are pinned by SHA-256 in `scripts/fetch-deps.ps1`. |
+| tauri-plugin-updater | 2.14.1, features `rustls-tls`, `system-proxy` (no `zip`) | `Cargo.toml` (M7: in-app updates, see `release.md`). Checked on crates.io 2026-11-30; the 3.0 line is in alpha. |
+| static_vcruntime | 3.0.0 | `crates/wren-cli` build dependency (M7): links the VC runtime into `wren-cli.exe` as tauri-build already does for `wren.exe`. |
+| NSIS, WiX | NSIS 3.13 and WiX 3, downloaded by the Tauri CLI into `%LOCALAPPDATA%\tauri` | M7: the installers. The NSIS template is Wren's own copy of Tauri's (`crates/wren-app/installer/installer.nsi`). |
 | ffmpeg | 9.0.2 | Only to regenerate the audio test fixtures (`crates/wren-audio/tests/fixtures/make-fixtures.sh`); not a build dependency. |
 
 `Cargo.lock` and `ui/package-lock.json` are committed. GitHub Actions are pinned by commit SHA in `.github/workflows/ci.yml`.
@@ -40,7 +43,7 @@ npm --prefix ui run build                           # front end -> ui/dist
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features               # --all-features includes the sherpa-onnx engine
-npm --prefix ui run tauri -- build --bundles nsis   # target/release/wren.exe and the NSIS installer
+powershell -File scripts\build-installer.ps1        # wren.exe, wren-cli.exe, the NSIS setup and the MSI (see release.md)
 target\release\wren.exe --data-dir D:\some\folder   # run against a throwaway data folder
 ```
 

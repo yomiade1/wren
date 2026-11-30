@@ -39,6 +39,9 @@ pub struct Integration {
     /// `None` while starting; `Err` with the reason if the pipe could not be created.
     pub pipe: Option<Result<(), String>>,
     pub explorer: Explorer,
+    /// Installed per user: `(<install>\bin, whether it is on the user's PATH)`. `None` for
+    /// the MSI (system PATH, managed by the MSI), a development build, or not yet checked.
+    pub cli_on_path: Option<(String, bool)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -349,6 +352,22 @@ pub fn startup(state: &Startup) -> Check {
 }
 
 pub fn command_line(state: &Integration) -> Check {
+    let check = pipe_and_explorer(state);
+    match &state.cli_on_path {
+        Some((bin, false)) if check.level == Level::Ok => Check {
+            level: Level::Warn,
+            title: "wren-cli is not on your PATH".to_owned(),
+            detail: format!(
+                "{} Terminals cannot find wren-cli by name: run it as {bin}\\wren-cli.exe, or reinstall Wren to put it back on the PATH.",
+                check.detail
+            ),
+            ..check
+        },
+        _ => check,
+    }
+}
+
+fn pipe_and_explorer(state: &Integration) -> Check {
     const ID: &str = "command_line";
     match (&state.pipe, &state.explorer) {
         (None, _) => check(ID, Level::Pending, "Command line", "Starting."),
@@ -722,5 +741,28 @@ mod tests {
         assert_eq!(language_name("en-GB"), "English");
         assert_eq!(language_name("tr"), "Türkçe");
         assert_eq!(language_name("xx"), "xx");
+    }
+
+    #[test]
+    fn command_line_warns_when_the_installed_cli_is_off_the_path() {
+        let mut integration = Integration {
+            pipe: Some(Ok(())),
+            explorer: Explorer::On,
+            cli_on_path: None,
+        };
+        assert_eq!(command_line(&integration).level, Level::Ok);
+        integration.cli_on_path = Some((r"C:\Wren\bin".to_owned(), true));
+        assert_eq!(command_line(&integration).level, Level::Ok);
+        integration.cli_on_path = Some((r"C:\Wren\bin".to_owned(), false));
+        let check = command_line(&integration);
+        assert_eq!(check.level, Level::Warn);
+        assert!(
+            check.detail.contains(r"C:\Wren\bin\wren-cli.exe"),
+            "{}",
+            check.detail
+        );
+        // A worse problem is not hidden behind the PATH warning.
+        integration.pipe = Some(Err("no pipe".to_owned()));
+        assert!(command_line(&integration).title.contains("unavailable"));
     }
 }

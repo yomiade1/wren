@@ -53,6 +53,43 @@ export function render(): void {
   $("#about-d").textContent = `${ctx.info.debug_build ? "Development build" : "Release build"}. Speech runs on this PC with ${ctx.info.models.find((m) => m.bundled)?.name ?? "the bundled model"}.`;
 }
 
+interface UpdateView {
+  current: string;
+  state: "unavailable" | "not_checked" | "checking" | "up_to_date" | "available" | "downloading" | "installing" | "failed";
+  reason?: string;
+  version?: string;
+  notes?: string | null;
+  percent?: number | null;
+  message?: string;
+}
+
+function renderUpdates(u: UpdateView): void {
+  const text: Record<UpdateView["state"], string> = {
+    unavailable: u.reason ?? "",
+    not_checked: `You have Wren ${u.current}.`,
+    checking: "Checking…",
+    up_to_date: `Wren ${u.current} is the newest version.`,
+    available: `Wren ${u.version ?? ""} is available. You have ${u.current}.${u.notes ? ` ${u.notes}` : ""}`,
+    downloading: `Downloading Wren ${u.version ?? ""}${u.percent != null ? ` (${u.percent}%)` : ""}…`,
+    installing: `Installing Wren ${u.version ?? ""}. Wren closes and starts again.`,
+    failed: u.message ?? "",
+  };
+  $("#update-d").textContent = text[u.state];
+  const allowed = u.state !== "unavailable";
+  const busy = u.state === "checking" || u.state === "downloading" || u.state === "installing";
+  $("#update-check").hidden = !allowed || busy || u.state === "available";
+  $("#update-install").hidden = u.state !== "available";
+  $("#update-auto").hidden = !allowed;
+}
+
+async function loadUpdates(): Promise<void> {
+  try {
+    renderUpdates(await call<UpdateView>("update_state"));
+  } catch {
+    /* the row keeps its last text */
+  }
+}
+
 async function loadHealth(): Promise<void> {
   checks = await call<Check[]>("get_health").catch(() => []);
   renderHealth();
@@ -109,6 +146,24 @@ export function initSettings(): void {
     }
   });
   $("#quit").addEventListener("click", () => void call("quit_app"));
+  $("#update-check").addEventListener("click", async () => {
+    try {
+      renderUpdates(await call<UpdateView>("update_check"));
+    } catch (e) {
+      toast(errorText(e));
+    }
+  });
+  $("#update-install").addEventListener("click", async () => {
+    try {
+      await call("update_install");
+    } catch (e) {
+      toast(errorText(e));
+      void loadUpdates();
+    }
+  });
+  on("updates", () => {
+    if (ctx.page === "prefs") void loadUpdates();
+  });
   on("config", () => {
     if (ctx.page === "prefs") render();
   });
@@ -123,5 +178,6 @@ export function initSettings(): void {
 
 export async function showSettings(): Promise<void> {
   render();
+  void loadUpdates();
   await loadHealth();
 }

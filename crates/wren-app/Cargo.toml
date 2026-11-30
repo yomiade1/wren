@@ -38,16 +38,20 @@ wren-audio.workspace = true
 wren-input.workspace = true
 wren-insert.workspace = true
 wren-speech.workspace = true
+tauri-plugin-updater.workspace = true
 
-# DPAPI key protection for the store (src/dpapi.rs).
+# DPAPI key protection for the store (src/dpapi.rs); registry, PATH and environment for the
+# installer steps (src/install.rs).
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security_Cryptography",
     "Win32_System_Com",
+    "Win32_System_Environment",
     "Win32_System_Registry",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]
