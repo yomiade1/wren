@@ -1,6 +1,7 @@
 # Checking the recording indicator (milestone 4)
 
-**Status:** not run yet.
+**Status:** not run yet. Put off on 30 November 2026. It must be done during the final
+release work (milestone 8), together with the milestone 2 and 3 checklists.
 
 ## In short
 
