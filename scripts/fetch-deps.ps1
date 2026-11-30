@@ -77,7 +77,28 @@ function Get-Verified([string] $url, [string] $path, [string] $sha256) {
 }
 
 if (-not $NoLibrary) {
-    Get-Verified $library.Url (Join-Path $dl $library.Name) $library.Sha256
+    $libArchive = Join-Path $dl $library.Name
+    Get-Verified $library.Url $libArchive $library.Sha256
+    # The two DLLs the installer ships beside wren.exe (crates\wren-app\tauri.conf.json,
+    # bundle.resources), taken from the same verified archive the build links against.
+    $bin = Join-Path $root '.deps\bin'
+    $dlls = @('sherpa-onnx-c-api.dll', 'onnxruntime.dll')
+    if (($dlls | Where-Object { -not (Test-Path (Join-Path $bin $_)) }).Count -gt 0) {
+        $staging = Join-Path $root '.deps\.extract-lib'
+        if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
+        New-Item -ItemType Directory -Force $staging, $bin | Out-Null
+        & (Join-Path $env:SystemRoot 'System32\tar.exe') -xjf $libArchive -C $staging
+        if ($LASTEXITCODE -ne 0) { throw "tar failed for $libArchive" }
+        foreach ($dll in $dlls) {
+            $found = Get-ChildItem -Recurse -File $staging -Filter $dll | Select-Object -First 1
+            if (-not $found) { throw "$dll not found in $($library.Name)" }
+            Copy-Item -Force $found.FullName (Join-Path $bin $dll)
+        }
+        Remove-Item -Recurse -Force $staging
+        Write-Host "extracted $($dlls -join ', ') in .deps\bin"
+    } else {
+        Write-Host "present   $($dlls -join ', ') in .deps\bin"
+    }
 }
 
 if ($Models -contains 'all') { $Models = @($catalogue.Keys) }

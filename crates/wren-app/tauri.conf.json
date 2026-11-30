@@ -60,8 +60,8 @@
       }
     },
     "resources": {
-      "../../target/release/sherpa-onnx-c-api.dll": "sherpa-onnx-c-api.dll",
-      "../../target/release/onnxruntime.dll": "onnxruntime.dll",
+      "../../.deps/bin/sherpa-onnx-c-api.dll": "sherpa-onnx-c-api.dll",
+      "../../.deps/bin/onnxruntime.dll": "onnxruntime.dll",
       "../../.deps/models/parakeet-tdt-110m-en/encoder.int8.onnx": "models/parakeet-tdt-110m-en/encoder.int8.onnx",
       "../../.deps/models/parakeet-tdt-110m-en/decoder.int8.onnx": "models/parakeet-tdt-110m-en/decoder.int8.onnx",
       "../../.deps/models/parakeet-tdt-110m-en/joiner.int8.onnx": "models/parakeet-tdt-110m-en/joiner.int8.onnx",
