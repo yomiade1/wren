@@ -60,7 +60,10 @@ pub fn check_free(path: &Path, force: bool) -> Result<(), WrenError> {
     if !exists(path) {
         return Ok(());
     }
-    if !force || path.is_dir() {
+    // Never replaced, even with `--force`: a folder, and a link (replacing it would copy
+    // whatever it points at into the backup and could write somewhere else entirely).
+    let link = wren_store::files::is_link(path).unwrap_or(true);
+    if !force || path.is_dir() || link {
         return Err(WrenError::OutputExists {
             path: path.to_owned(),
         });
@@ -360,6 +363,36 @@ mod tests {
             Err(WrenError::BackupExists { .. })
         ));
         assert_eq!(read(&srt), "existing subtitles");
+    }
+
+    #[test]
+    fn a_link_is_never_replaced_even_with_force() {
+        let d = dir();
+        let talk = d.path().join("talk.wav");
+        write(&talk, "x");
+        let elsewhere = d.path().join("elsewhere.txt");
+        write(&elsewhere, "someone else's file");
+        let srt = d.path().join("talk.srt");
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&elsewhere, &srt);
+        #[cfg(not(windows))]
+        let made = std::os::unix::fs::symlink(&elsewhere, &srt);
+        if made.is_err() {
+            // Windows only lets some accounts create symbolic links (developer mode or an
+            // administrator); without one there is nothing to test here.
+            eprintln!("skipped: this account cannot create a symbolic link");
+            return;
+        }
+        assert!(matches!(
+            plan(&t(&[&talk], &[ExportFormat::Srt], true)),
+            Err(WrenError::OutputExists { .. })
+        ));
+        assert!(matches!(
+            check_free(&srt, true),
+            Err(WrenError::OutputExists { .. })
+        ));
+        assert_eq!(read(&elsewhere), "someone else's file");
+        assert!(!exists(&backup_of(&srt)));
     }
 
     // Legacy regression check "export refuses overwrite and explicit force preserves backup".

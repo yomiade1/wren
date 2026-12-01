@@ -1,6 +1,6 @@
 # Installers, signing and updates (M7)
 
-Written 2026-11-30 in the M7 session. Covers S1, S2, S6, I1 to I4 and D4.
+Written 2026-11-30 in the M7 session. Covers S1, S2, S6, I1 to I4 and D4. Revised the same day in M8 after the security pass (`security.md`): "Protecting the signing keys" is new, and the release workflow, the WebView2 step and two installer checks changed.
 
 ## What gets installed
 
@@ -27,6 +27,10 @@ Before any file is removed (I3), the uninstaller runs `wren.exe --installer unin
 
 The NSIS uninstaller also removes the remembered install folder (`HKCU\Software\The Wren authors\Wren`), which Tauri's template keeps unless app data is deleted. An update (`/UPDATE`, used by the in-app updater) skips all of this.
 
+The WebView2 runtime, when a PC does not have it, is installed by Microsoft's bootstrapper carried inside the installer (`embedBootstrapper`), not downloaded by an installer script at install time.
+
+A folder name with `;` or `%` in it is refused (the directory page's Next button stays disabled, and the install section stops): `<install>\bin` goes on the PATH, where `;` would split the entry and `%NAME%` would be expanded. Deploy the MSI to Program Files, its default: it puts `<install>\bin` on the system PATH, and a folder that ordinary users can write to would hand them a system PATH entry.
+
 `/D=` with a trailing backslash is normalised (I1). A drive root is never used: NSIS ignores `/D=` naming one and installs to the usual folder, the directory page will not accept one, and the install section refuses one as a last check. The NSIS wizard is DPI-aware (PerMonitorV2), uses Windows' own dialog colours, shows progress and runs installation off the window thread (I4); the manual checklist covers how it looks.
 
 ## Signing (S6)
@@ -48,18 +52,36 @@ Without either, files are left unsigned and the build says so, except on a relea
 - **What is trusted**: the installer's minisign signature, checked against the public key in `tauri.conf.json`. `requireSignedVersion` makes the signature name the version, so an attacker who controls the manifest cannot replay an older signed installer as a "new" one.
 - **When**: only when the person presses Check for updates, or daily (first two minutes after start) if they turn on `general.check_for_updates`. **Off by default**, because the product promise is that nothing leaves the PC unless the person asks.
 - **How**: the signed NSIS installer runs with `/P /UPDATE` (progress only, no questions), replaces the files, keeps the PATH, Explorer verb and start with Windows, and starts Wren again. Wren refuses to start an update while dictating or transcribing a file.
-- **Turned off** for: policy `DisableUpdates` = 1 (DWORD) under `HKLM\SOFTWARE\Policies\Wren` or `HKCU\SOFTWARE\Policies\Wren`; MSI installs; copies not installed by an installer (development builds). Settings says which and why, and shows no update controls (U5).
+- **Limits**: 30 seconds to get an answer to "is there an update?", 30 minutes for the download. Whether Wren is dictating or transcribing is asked before the download and again before the installer starts. The release notes shown are plain text, at most 600 characters.
+- **Turned off** for: policy `DisableUpdates` = 1 (it must be a DWORD; a value of another type is ignored) under `HKLM\SOFTWARE\Policies\Wren` or `HKCU\SOFTWARE\Policies\Wren`; MSI installs; copies not installed by an installer (development builds). Settings says which and why, and shows no update controls (U5).
 
 ### The updater key
 
-Generated 2026-11-30 with `tauri signer generate`, no password. The private key is at `%USERPROFILE%\.wren-release\wren-updater.key` on the owner's PC and **nowhere else**: not in the repository and not on GitHub yet. Before the first release:
+Generated 2026-11-30 with `tauri signer generate`, **without a password**. The private key is at `%USERPROFILE%\.wren-release\wren-updater.key` on the owner's PC and nowhere else: not in the repository and not on GitHub.
+
+That key is the only thing between "can change `latest.json`" and "can run code on every installed copy", and an installed copy trusts it for good. A key with no password in one file is too easy to lose to a backup or to malware. Nothing has been released, so replacing it is free. **Before the first release, replace it** (release checklist, R1):
 
 ```powershell
-gh secret set TAURI_SIGNING_PRIVATE_KEY < $env:USERPROFILE\.wren-release\wren-updater.key
-gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --body ""
+node ui\scripts\tauri.mjs signer generate -w $env:USERPROFILE\.wren-release\wren-updater-2.key   # asks for a password
 ```
 
-Keep a second copy somewhere safe (a password manager). If the key is lost, installed copies can never be updated again and need a manual reinstall. If it leaks, replace the public key in `tauri.conf.json` and ship a release signed with the old key that contains the new one.
+Put the contents of the new `.pub` file in `tauri.conf.json` (`plugins.updater.pubkey`), keep an offline copy of the key and keep the password somewhere else, and delete the old key file.
+
+If the key is lost, installed copies can never be updated again and need a manual reinstall. If it leaks, replace the public key in `tauri.conf.json` and ship a release signed with the old key that contains the new one.
+
+### Protecting the signing keys
+
+The release job runs in a GitHub environment called `release`. The workflow names it; the protection is set on GitHub and is the owner's to do (release checklist, R2):
+
+1. Settings › Environments › `release`: add a required reviewer, and under deployment branches and tags allow only `main` and `v*`.
+2. Store the secrets **in that environment**, not at repository level: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and the certificate (`WREN_SIGN_PFX_BASE64`, `WREN_SIGN_PFX_PASSWORD`, or the variable `WREN_SIGN_COMMAND`). A repository-level secret can be read by a workflow file on any branch; an environment secret only by a job that the environment's rules let through.
+
+What the workflow does on its side:
+
+- **Compiles before any secret exists.** `build-installer.ps1 -CompileOnly` runs every dependency's build script and the front-end build with no secret in the environment and no certificate in the store. Signing and packaging (`-BundleOnly`) come after.
+- **Updater key on tags only.** A run started by hand never gets the updater key, so it cannot produce a file that installed copies would accept as an update. (`requireSignedVersion` ties a signature to a version number, not to a commit: a signed build of other code with the same version would be accepted.)
+- **Certificate on tags, and on runs started by hand from `main`**, so signing can be rehearsed before a release (checklist M7, check D). A run from any other branch builds unsigned installers.
+- **No shared cache** of the installer tools in this job. `ci.yml` caches them; a cache can be written by any branch.
 
 ## Cutting a release
 

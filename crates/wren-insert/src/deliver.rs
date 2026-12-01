@@ -11,10 +11,11 @@
 //!    (finding R6).
 //! 4. Check the same window and field still have focus, retrying for [`VERIFY_WAIT`] so a
 //!    window that is just getting focus back has time to (R16). Refuse if not.
-//! 5. Put the text on the clipboard (keeping what was there) and press Ctrl+V (Ctrl+Shift+V
-//!    in terminals). The previous clipboard is put back later, and only if nothing else
-//!    changed it.
-//! 6. If the clipboard is locked by another app, type the text instead (finding R5, gap 7).
+//! 5. Put the text on the clipboard (keeping what was there), wait [`CLIPBOARD_SETTLE`], and
+//!    press Ctrl+V (Ctrl+Shift+V in terminals). The previous clipboard is put back later,
+//!    and only if nothing else changed it.
+//! 6. If the clipboard is locked by another app, type the text instead (finding R5, gap 7),
+//!    stopping if another window comes to the front while it types.
 //!
 //! Every refusal and failure leaves the text on the clipboard when the clipboard can be used,
 //! and says so in [`NotInserted::on_clipboard`].
@@ -30,6 +31,12 @@ pub const MODIFIER_WAIT: Duration = Duration::from_millis(1_500);
 /// How long focus may take to settle back on the target before giving up.
 pub const VERIFY_WAIT: Duration = Duration::from_millis(400);
 const VERIFY_STEP: Duration = Duration::from_millis(50);
+/// Pause between putting the text on the clipboard and pressing Ctrl+V. Right after the
+/// clipboard changes, other programs look at it (clipboard history, sync, managers), and an
+/// app that is asked to paste at that moment can find it locked and paste nothing. Measured
+/// in M8 against Windows 11's Notepad: no pause lost 7 pastes of 24, 5 to 20 ms lost 2 of 24
+/// each, 40 ms and 80 ms lost 0 of 72.
+pub const CLIPBOARD_SETTLE: Duration = Duration::from_millis(80);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct InsertOptions {
@@ -113,24 +120,31 @@ pub fn deliver(
     }
 
     match backend.set_clipboard(text, options.restore_clipboard) {
-        Ok(()) => match backend.paste(pastes_with_shift(&target.process)) {
-            Ok(()) => {
-                if options.restore_clipboard {
-                    backend.restore_clipboard_later();
+        Ok(()) => {
+            backend.sleep(CLIPBOARD_SETTLE);
+            match backend.paste(pastes_with_shift(&target.process)) {
+                Ok(()) => {
+                    if options.restore_clipboard {
+                        backend.restore_clipboard_later();
+                    }
+                    Ok(Delivery::Pasted)
                 }
-                Ok(Delivery::Pasted)
+                Err(error) => Err(NotInserted {
+                    error,
+                    on_clipboard: true,
+                }),
             }
-            Err(error) => Err(NotInserted {
-                error,
-                on_clipboard: true,
-            }),
-        },
+        }
         Err(_busy) => match backend.type_text(text) {
             Ok(()) => Ok(Delivery::Typed),
             Err(error) => {
                 tracing::warn!(code = error.code(), "typing the text failed");
                 Err(NotInserted {
-                    error: WrenError::ClipboardBusy,
+                    // Stopped part-way because the person moved on: say that, not "busy".
+                    error: match error {
+                        WrenError::TargetChanged => error,
+                        _ => WrenError::ClipboardBusy,
+                    },
                     on_clipboard: false,
                 })
             }
@@ -287,6 +301,31 @@ mod tests {
         let refused = deliver(&mut b, &target(), "Hi", PASTE).expect_err("refused");
         assert_eq!(refused.error.code(), "clipboard_busy");
         assert!(!refused.on_clipboard);
+    }
+
+    #[test]
+    fn typing_cut_short_by_another_window_says_the_target_changed() {
+        let mut b = FakeBackend::at(target());
+        b.clipboard_busy = true;
+        b.typing_interrupted = true;
+        let refused = deliver(&mut b, &target(), "Hi", PASTE).expect_err("refused");
+        assert_eq!(refused.error.code(), "target_changed");
+        assert!(!refused.on_clipboard);
+    }
+
+    #[test]
+    fn the_paste_waits_for_the_clipboard_to_settle() {
+        // Ctrl+V sent the instant the clipboard changes is sometimes lost (see
+        // CLIPBOARD_SETTLE): the wait comes after the clipboard is set, before the keys.
+        let mut b = FakeBackend::at(target());
+        assert_eq!(
+            deliver(&mut b, &target(), "Hi", PASTE).ok(),
+            Some(Delivery::Pasted)
+        );
+        assert_eq!(b.slept_at_paste, Some(CLIPBOARD_SETTLE));
+        let set = b.log.iter().position(|l| l.starts_with("set_clipboard"));
+        let paste = b.log.iter().position(|l| l.starts_with("paste"));
+        assert!(set < paste);
     }
 
     #[test]

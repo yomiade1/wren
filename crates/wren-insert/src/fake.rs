@@ -20,9 +20,13 @@ pub struct FakeBackend {
     pub settle_after: Option<(usize, Target)>,
     pub clipboard_busy: bool,
     pub typing_fails: bool,
+    /// Typing stops part-way because another window came to the front.
+    pub typing_interrupted: bool,
     pub paste_fails: bool,
     pub log: Vec<String>,
     pub slept: Duration,
+    /// How long had been slept in total when the paste keystroke was sent.
+    pub slept_at_paste: Option<Duration>,
     pub clipboard: Option<String>,
     current_calls: usize,
 }
@@ -75,6 +79,7 @@ impl Backend for FakeBackend {
                 reason: "fake".into(),
             });
         }
+        self.slept_at_paste = Some(self.slept);
         self.log.push(if shift {
             "paste ctrl+shift+v".into()
         } else {
@@ -88,6 +93,9 @@ impl Backend for FakeBackend {
             return Err(WrenError::InputRejected {
                 reason: "fake".into(),
             });
+        }
+        if self.typing_interrupted {
+            return Err(WrenError::TargetChanged);
         }
         self.log.push(format!("type {text}"));
         Ok(())

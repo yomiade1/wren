@@ -48,11 +48,12 @@ To check the installer build instead, run the `Wren_…_x64-setup.exe` from
 ### B. Dictation from the key (important: one known problem)
 
 1. Open Notepad, hold Right Ctrl, speak, let go. The text appears in Notepad.
-2. **Known problem to confirm:** click in Wren's own window (for example the Vocabulary search
-   box), hold Right Ctrl and speak. On this PC, with the key pressed by a script, nothing
-   happened: Wren's keyboard hook receives no keys while Wren's own window is in front, and it
-   is put back a few seconds later. Write down whether a real key press does the same. It does
-   not affect other apps.
+2. **Fixed in milestone 8, to confirm with a real key:** click in Wren's own window (for
+   example the Vocabulary search box), hold Right Ctrl and speak. The indicator should show
+   "Listening" and the text should arrive in that box. Before milestone 8 nothing happened:
+   the window toolkit had asked Windows for raw keyboard input for the whole process, and
+   Windows then stopped calling Wren's own keyboard hook while a Wren window had focus. That
+   is turned off now, and `m8-own-window-key-check.ps1` passes with a scripted key press.
 
 ### C. Tray icon and panel
 

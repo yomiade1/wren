@@ -1,91 +1,117 @@
 # Wren for Windows
 
-> **Wren 2.0 is being rebuilt in Rust (Tauri 2).** The plan and status are in [docs/rewrite/PLAN.md](docs/rewrite/PLAN.md); build commands and tool versions are in [docs/rewrite/decisions/toolchain.md](docs/rewrite/decisions/toolchain.md). The C# app described below now lives in `legacy/` as a behaviour reference only: run its scripts as `legacy\test.ps1` and `legacy\build-all.ps1`. This README is rewritten in milestone M8.
+Hold a key in any Windows app, speak, let go: the text appears where your cursor is. Speech recognition runs on your PC; nothing you say leaves it. Wren can also turn an audio or video file into text or subtitles, from the app, from File Explorer or from the command line.
 
-## Legacy C# build (reference only)
+**Status: 2.0 is not released.** The code for every milestone is written and the automated checks pass. What stands between this and a 2.0.0 tag is listed in [docs/rewrite/checklists/m8-release.md](docs/rewrite/checklists/m8-release.md): checks that need a person (speech, Narrator, other monitors and PCs) and the owner's code-signing certificate. [docs/validation.md](docs/validation.md) says exactly what has and has not been checked.
 
-Wren is a Windows desktop dictation application with a CLI for PCM WAV transcription. The legacy implementation is `legacy/native-win/`, built with C# and .NET Framework. Version 1.7.5 is a development build; a signed release and interactive acceptance testing are still required before distribution.
+Wren 2.0 is a rewrite in Rust with a Tauri 2 front end. The earlier C# app was the behaviour reference for it and was removed from the tree when the rewrite caught up; it is in the git history up to commit `e02bed9` (`legacy/`). The plan the rewrite followed, with a status table per milestone, is [docs/rewrite/PLAN.md](docs/rewrite/PLAN.md).
 
-## Supported behavior
+## What it does
 
-- Hold Right Alt to record; release to transcribe. A quick tap latches hands-free recording. Escape cancels recording, processing, or review.
-- The selected microphone supplies both the saved recording and speech-recognition input. Recognition runs locally through an installed Windows Speech recognizer **after recording stops**. This build does not provide streaming captions.
-- Choose an installed speech language in Models & Language. Missing languages and unsupported legacy models produce actionable errors.
-- Deterministic cleanup, spoken punctuation, dictionary replacements, optional fuzzy vocabulary correction, snippets, selection transforms, and per-app formatting rules. “Polished” means additional layout rules; it does not invoke an LLM. Verbatim still applies configured vocabulary, snippets, punctuation and developer substitutions.
-- Insertion verifies the original process, window, focused control, and password status. If Windows cannot verify the destination, insertion stops and review retains the transcript. Copy-only mode remains available.
-- Clipboard restoration snapshots available formats and restores only while Wren still owns the clipboard sequence. If a format cannot be read, insertion fails rather than discarding it. Clipboard interoperability still requires acceptance testing in your applications.
-- WAV transcription exports TXT, JSON, Markdown, SRT, and VTT with recognized phrase positions. There is no audio/video decoder or speaker diarization.
+- **Dictation.** Hold Right Ctrl and speak; let go to finish. Double-tap to keep listening hands-free, and tap once (or stay silent for two seconds) to finish. Esc discards. The key, the mode (hold, hold and lock, tap to start and stop) and the limits are settings. The key is swallowed while you dictate, and Right Ctrl+C and the like still work.
+- **A recording indicator** that appears only while Wren is listening, working or needs you, on the monitor you are working on, without taking focus. It shows what Wren hears as you speak.
+- **On-device recognition.** NVIDIA Parakeet TDT 110M (English) through sherpa-onnx, bundled with the installer and checked by SHA-256 before every load. This release recognises English only.
+- **Tidying, not rewriting.** Hesitation words removed, spoken punctuation, numbers, times and money as figures, self-corrections ("scratch that"), your terms, replacements and snippets, and a style per app (prose, email, chat, developer). Every rule is deterministic; there is no language model. You can try the rules on a sentence in the app.
+- **Careful insertion.** Wren pastes only when the same window and field still have focus. It never types into password fields or apps running as administrator. If it cannot insert, the text stays on the indicator, on the clipboard and in history, and the indicator says why. What was on your clipboard is put back afterwards unless something else changed it, and dictated text is kept out of Windows clipboard history and cloud sync.
+- **Review first, if you like.** The text can be shown for editing before it is inserted, or only copied.
+- **Files to text.** WAV, MP3, M4A and MP4 (up to 256 MiB) to plain text, Markdown, SRT, WebVTT or JSON with real timings.
+- **History** with search, per-app filter, replay and per-item delete. Text and recordings are encrypted for your Windows account by default; recordings are kept only if you turn that on, with a retention period you choose.
+- **A tray icon** that shows ready, recording, paused or a problem, and a small panel for the last dictation.
 
-External ASR models, downloadable model installation, GPU routing, LLM refinement, translation, automatic language detection, wake words, automatic voice activation, mouse triggers, startup registration, media-volume controls, and commercial license enforcement are **unavailable**. Their old controls are removed or disabled. Existing unsupported configuration is preserved; use **Models & Language → Use supported Windows Speech settings** to explicitly select the implemented path. The previous settings remain in `settings.json.bak` after saving.
+Not in this release: other languages and larger models, translation, speaker labels, a wake word, mouse buttons as the key, ARM64, and policy controls for managed PCs beyond turning updates off.
 
-The current informational website is `marketing/index.html`.
+## Install
+
+Requirements: Windows 10 22H2 or Windows 11, x64, and a microphone. The WebView2 runtime is installed with Wren if it is missing.
+
+There are two installers (built by CI; none is published yet):
+
+- `Wren_<version>_x64-setup.exe` installs for the current user without administrator rights, into `%LOCALAPPDATA%\Programs\Wren`, and can update itself.
+- `Wren_<version>_x64_en-US.msi` installs for all users into Program Files, for administrators deploying to a PC. It does not update itself.
+
+Both put `wren-cli` on the PATH and add "Transcribe with Wren" to the right-click menu of audio files. Uninstalling removes those and keeps your data in `%LOCALAPPDATA%\Wren` unless you ask for it to be deleted. Details, silent switches and how releases are signed: [docs/rewrite/decisions/release.md](docs/rewrite/decisions/release.md).
+
+Wren checks for updates only when you press the button in Settings, or once a day if you turn that on. Update checks are off by default.
+
+## Command line
+
+```
+wren-cli transcribe interview.mp3 --srt --vtt        subtitles beside the file
+wren-cli transcribe *.wav --txt --out-dir notes      one text file per recording
+wren-cli transcribe talk.m4a --json --force          replace talk.json, keeping talk.json.bak
+wren-cli status                                      what the running Wren is doing
+wren-cli start | stop | toggle | cancel              control dictation from a hotkey tool
+```
+
+A whole batch is checked before any work starts and nothing is written unless every file was transcribed. Existing files are never replaced without `--force`, and a backup is never replaced at all. `--` ends the options. Exit codes: 0 done, 1 failed or refused (the reason is on stderr), 2 wrong command line, 3 Wren is not running. `wren-cli --help` has the rest.
+
+`start`, `stop`, `toggle` and `cancel` talk to the running app over a named pipe that only the same person in the same sign-in session can open.
+
+## Privacy and your data
+
+Everything is in `%LOCALAPPDATA%\Wren` (or the folder given with `--data-dir`):
+
+| | |
+| --- | --- |
+| `settings.json` | Settings and vocabulary. Readable, written atomically, with one backup. A damaged file is kept aside and never overwritten. |
+| `history.db` | Dictated text (encrypted by default), with the app, time and word count (not encrypted). |
+| `recordings\` | Audio, only if "Keep audio recordings" is on. Removed after the period you choose. |
+| `logs\` | What Wren did and what went wrong. Never dictated text, audio or clipboard contents. |
+
+"Clear history" deletes the text, the recordings and any kept copy of a damaged history file. Encryption protects against other accounts and against someone reading the disk; it does not protect against a program running as you. More in [docs/rewrite/decisions/security.md](docs/rewrite/decisions/security.md).
 
 ## Build and test
 
-Requirements: Windows x64, .NET Framework desktop assemblies including System.Speech and UI Automation, and Visual Studio Build Tools with Roslyn C#. The scripts discover Build Tools through `vswhere`, or accept `-Compiler <absolute csc.exe path>`. No dependencies or system tools are installed automatically.
+Tool versions are pinned and recorded in [docs/rewrite/decisions/toolchain.md](docs/rewrite/decisions/toolchain.md): Rust (from `rust-toolchain.toml`), Visual Studio Build Tools with the C++ workload, Node.js 22.
 
 ```powershell
-.\test.ps1
-.\build-all.ps1 -OutputDirectory .\dist-dev
+powershell -File scripts\fetch-deps.ps1             # once: speech engine and bundled model, hash-checked
+npm ci --prefix ui                                  # once
+npm --prefix ui run build                           # front end -> ui\dist
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo run -p wren-app -- --data-dir $env:TEMP\wren-dev   # run with a throwaway data folder
+powershell -File scripts\build-installer.ps1        # release build and both installers
 ```
 
-Tests compile the production C# sources and exercise storage, malformed inputs, exports, IPC cancellation/deadlines, and the packaged installer. Installer tests pass `--no-integrations` and do not change your registry, PATH, shortcuts, microphone, or clipboard. Test output is kept under `.test-output/` for inspection. The JavaScript prototype is not used to validate the desktop formatter.
+CI (`.github/workflows/ci.yml`) runs the same on Windows, then builds and signs the installers with a test certificate, installs, upgrades and uninstalls them on the runner, and runs a UI smoke test. A Linux job builds and tests the crates that have no Windows code.
 
-The builder stages all artifacts, checks every compiler exit code, and refuses to overwrite existing output. It does not depend on an unbuilt HTML artifact. Development builds are unsigned. Release builds require a trusted code-signing certificate with a private key in `Cert:/CurrentUser/My`:
+Checks that drive the real app on a Windows desktop (keep hands off while they run):
 
 ```powershell
-.\build-all.ps1 -Release -SigningThumbprint YOUR_CERTIFICATE_THUMBPRINT -OutputDirectory .\dist-release
+cargo test -p wren-insert -- --ignored --test-threads=1                 # paste and type into Notepad
+cargo test -p wren-input -- --ignored                                   # the real keyboard hook
+powershell -File docs\rewrite\checklists\m4-indicator-check.ps1         # the indicator, every state
+powershell -File docs\rewrite\checklists\m8-own-window-key-check.ps1    # the key with Wren in front
+powershell -File scripts\measure-performance.ps1                        # start-up, idle CPU, memory
+powershell -File scripts\soak.ps1 -Hours 8                              # the key, for hours
 ```
 
-The builder signs the application and CLI before embedding them, signs the installer, verifies signature status, and outputs SHA-256 hashes. Signing contacts the configured timestamp service. A certificate is not included in this repository. Never commit private keys, executables, generated distributions, or user data.
+## Layout
 
-## CLI
-
-```powershell
-wren transcribe interview.wav --txt --srt --vtt --md --json
-wren transcribe interview.wav --language en-US --model windows-speech-builtin --mode clean
-wren transcribe interview.wav --srt --force
-wren status
-wren start
-wren stop
-wren cancel
-wren --run-self-tests
-wren transcribe interview.wav --data-dir C:\WrenData
+```
+crates/
+  wren-app        wren.exe: tray, windows, commands, installer steps, updates
+  wren-cli        wren-cli.exe
+  wren-session    the dictation state machine and its driver
+  wren-input      keyboard hook and key filter
+  wren-audio      microphone capture, cues, WAV and Media Foundation decoding
+  wren-speech     speech engine, models, live captions, file transcription
+  wren-insert     target capture, paste, typed fallback, correction watching
+  wren-formatter  text rules (pure, table-tested)
+  wren-store      settings, vocabulary, history, recordings, exports
+  wren-hud        what the indicator shows and where
+  wren-ipc        the command pipe
+  wren-core       errors, logging, version, paths
+ui/               front end (TypeScript and CSS, no framework)
+scripts/          dependencies, installers, signing, performance, soak
+docs/             plan, decisions, checklists, validation record
+marketing/        the website (static)
 ```
 
-Inputs must be uncompressed PCM WAV, up to 256 MiB. Invalid, unsupported, missing, and unrecognized audio produces an error, never sample text. Export collisions fail before processing the batch. `--force` explicitly permits replacement and retains a `.bak` copy. Unknown options and unsupported model selections fail. `--` ends option parsing for filenames beginning with a dash. CLI errors print a reason to stderr and return a nonzero status, including inaccessible storage.
+The version is typed once, in the root `Cargo.toml`.
 
-The GUI background app must be running for IPC commands. IPC is restricted to the current Windows user, session and selected data directory, denies network access, bounds requests to 32 KiB, and applies read/write deadlines. Command responses beginning with `ACCEPTED_` acknowledge scheduling; they do not claim that recognition or insertion completed. Query status separately. Browser URI activation is not registered by the installer.
+## Licence
 
-## Privacy, recovery, and limits
-
-Settings, transcript history, and opted-in WAV recordings are stored in `%LOCALAPPDATA%\Wren`, or the explicit `--data-dir`. Audio recording storage is off by default. Data is ordinary local files, not encrypted by Wren; Windows account and disk protection apply. Exported files and `.bak` copies remain until you delete them.
-
-Disabling context awareness prevents reading field text, selections, titles, and workspace filenames. Minimal UI Automation identity/password checks remain necessary for safe insertion. Correction observation is disabled with context awareness. Wren does not read password-field values.
-
-Settings/history use atomic replacement and one backup. Invalid JSON is preserved and reported rather than overwritten. Recover the `.bak` file or move the damaged file aside explicitly. Storage access failures return an actionable error instead of an unhandled runtime exception. Histories are bounded to 16 MiB; export or clear history when full.
-
-Audio retention runs at startup, on settings changes, and after dictation. Policies include 24 hours, 7 days, 30 days, latest 50, and explicit retention. “Clear All History” deletes Wren-produced recordings, current transcript history, and its backup. It preserves unrelated files and rejects junctions/symbolic links for the recording directory. Personal data is deliberately retained by uninstall; clear it in the app first if desired.
-
-Microphone PCM is bounded to ten minutes. The session timer defaults to 180 seconds (the legacy `HandsFreeIdleTimeoutSeconds` setting is now a maximum session duration). Recognition has a ten-minute processing deadline and supports cancellation. Review retains original text, actual audio duration, destination, and recording path.
-
-## Installation and removal
-
-In the setup wizard, keep the default installation folder, type another path, or click **Browse...** to choose or create a dedicated folder. The selected folder is used for the application, CLI, shortcuts, and uninstall registration.
-
-```powershell
-.\Wren-Setup-1.7.5.exe --silent --no-launch --dir C:\Apps\Wren
-.\Wren-Setup-1.7.5.exe --silent --uninstall --dir C:\Apps\Wren
-# File-only operation, without registry, PATH or shortcut integration:
-.\Wren-Setup-1.7.5.exe --silent --no-launch --no-integrations --dir C:\Apps\Wren
-```
-
-Use an empty dedicated directory, or an installation with a Wren ownership manifest. Close Wren before upgrade or removal. The installer never kills processes by name. Payload replacement and configuration changes roll back on failure; failed rollback retains staging files and reports their location. Previous binaries and configuration are backed up for recovery. Integration adds the exact CLI directory to user PATH, registers WAV-only Explorer transcription and Installed Apps, and creates shortcuts. Registrations owned by another installation are not overwritten.
-
-Uninstall verifies the manifest, removes owned files and matching integrations, removes the exact PATH entry, and preserves unrelated files. Changed payloads are retained with an explicit error so you can repair or preserve them before retrying. Launching the installed uninstaller copies a small helper to the Windows temporary directory so the installed executable can be removed after the launcher exits; the helper may remain in temporary storage. For synchronous silent-uninstall exit status, run the original setup executable from outside the installation directory.
-
-Legacy builds without ownership manifests are not automatically overwritten or removed. Preserve their directory and data before migration. Legacy `wren://` and wildcard Explorer registrations are not installed by this version; inspect any old registration's executable path before removing it manually.
-
-## Release acceptance still required
-
-Automated checks do not establish real microphone accuracy, desktop focus behavior, every clipboard format, elevated/custom-editor compatibility, multi-user isolation, or a signed installer lifecycle. Verify those in a disposable Windows 10/11 environment before publishing a release. See [docs/validation.md](docs/validation.md) for the executed checks and remaining acceptance scope.
+Proprietary. The bundled speech model is NVIDIA Parakeet TDT 110M, licensed CC BY 4.0; the app's Settings page carries the attribution.

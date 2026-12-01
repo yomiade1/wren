@@ -33,6 +33,12 @@ const POLICY_VALUE: &str = "DisableUpdates";
 /// First automatic check after start, then once a day.
 const FIRST_CHECK: Duration = Duration::from_secs(120);
 const INTERVAL: Duration = Duration::from_secs(24 * 3600);
+/// Longest wait for the answer to "is there an update?".
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longest download of the installer (over 100 MB with the speech model).
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// How much of the release notes is shown.
+const MAX_NOTES_CHARS: usize = 600;
 
 /// What the Settings page shows. Every state is something that happened, never assumed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -190,7 +196,7 @@ impl Updates {
     fn updater(handle: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
         let mut builder = handle
             .updater_builder()
-            .timeout(Duration::from_secs(30))
+            .timeout(CHECK_TIMEOUT)
             .on_before_exit({
                 let handle = handle.clone();
                 // The installer is starting and the process exits next: remove the tray
@@ -227,7 +233,14 @@ impl Updates {
             Ok(Some(update)) => {
                 let state = UpdateState::Available {
                     version: update.version.clone(),
-                    notes: update.body.clone().filter(|b| !b.trim().is_empty()),
+                    // The notes come from the update server, not from the signed installer:
+                    // shown as plain text, and only the first few lines' worth.
+                    notes: update
+                        .body
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|b| !b.is_empty())
+                        .map(|b| b.chars().take(MAX_NOTES_CHARS).collect()),
                 };
                 *lock(&self.pending) = Some(update);
                 state
@@ -248,11 +261,20 @@ impl Updates {
     }
 
     /// Downloads the update found by the last check, verifies its signature and starts the
-    /// installer; on success the process exits inside this call.
-    pub async fn install(&self, handle: &AppHandle) -> Result<(), String> {
-        let Some(update) = lock(&self.pending).clone() else {
+    /// installer; on success the process exits inside this call. `may_close` is asked again
+    /// when the download has finished (it can take minutes, and a dictation may have started
+    /// meanwhile); when it gives a reason, nothing is installed and the update stays on offer.
+    pub async fn install(
+        &self,
+        handle: &AppHandle,
+        may_close: impl Fn() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let Some(mut update) = lock(&self.pending).clone() else {
             return Err("Check for updates first.".to_owned());
         };
+        // The check's short limit would otherwise apply to the whole download, and the
+        // installer (with the speech model) is over 100 MB.
+        update.timeout = Some(DOWNLOAD_TIMEOUT);
         if self.busy.swap(true, Ordering::SeqCst) {
             return Err("Wren is already checking for or downloading an update.".to_owned());
         }
@@ -287,6 +309,19 @@ impl Updates {
                 || {},
             )
             .await;
+        if result.is_ok() {
+            if let Err(reason) = may_close() {
+                self.busy.store(false, Ordering::SeqCst);
+                self.set(
+                    handle,
+                    UpdateState::Available {
+                        version,
+                        notes: None,
+                    },
+                );
+                return Err(reason);
+            }
+        }
         // `download` verifies the minisign signature before returning the bytes.
         let installed = result.and_then(|bytes| {
             self.set(

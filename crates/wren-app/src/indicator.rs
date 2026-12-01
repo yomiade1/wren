@@ -86,6 +86,9 @@ impl Hud {
 pub struct Options {
     /// Print each effect on stdout (`--hud-echo`, `--hud-demo`; read by the check script).
     pub echo: bool,
+    /// The indicator shows the demo's sample text, not a dictation (`--hud-demo`): the
+    /// echo may then print the review text, which the check script compares.
+    pub sample_text: bool,
 }
 
 /// Builds the hidden indicator window and starts the HUD thread.
@@ -371,7 +374,13 @@ impl HudThread {
                     .emit_to(EventTarget::webview_window(LABEL), "hud:caption", text);
             }
             Effect::Command(command) => {
+                // `Command`'s Debug prints lengths, never dictated text.
                 self.echo(format!("command {command:?}"));
+                if self.options.echo && self.options.sample_text {
+                    if let Command::ApproveReview(text) | Command::CopyReview(text) = &command {
+                        println!("HUD review-text {text}");
+                    }
+                }
                 self.command(command);
             }
         }

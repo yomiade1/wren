@@ -91,7 +91,7 @@ it back. Nothing else is changed.
 
 Automated tests (`cargo test --workspace --all-features`, also run in CI):
 
-| Legacy regression check (`legacy/tests/RegressionTests.cs`) | Rust test |
+| Legacy regression check (`legacy/tests/RegressionTests.cs`, removed in M8; in git history at `e02bed9`) | Rust test |
 | --- | --- |
 | export refuses overwrite and explicit force preserves backup | `wren-cli` `outputs::commit_refuses_overwrite_and_force_keeps_a_backup` |
 | CLI rejects unknown options and missing values | `wren-cli` `args::rejects_unknown_options_and_missing_values`, `tests/cli.rs` `bad_command_lines_exit_2_with_a_reason` |

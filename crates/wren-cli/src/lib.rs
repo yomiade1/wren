@@ -100,7 +100,9 @@ pub fn run(args: Vec<OsString>, backend: &dyn Backend, io: &mut Io<'_>) -> u8 {
 }
 
 fn report(error: &WrenError, io: &mut Io<'_>) -> u8 {
-    tracing::warn!(code = error.code(), %error, "command failed");
+    // The error's own text can name the audio file; the log keeps paths at debug level.
+    tracing::warn!(code = error.code(), "command failed");
+    tracing::debug!(%error, "command failed");
     let _ = writeln!(
         io.err,
         "wren-cli: {} {}",

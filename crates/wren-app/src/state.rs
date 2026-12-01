@@ -445,7 +445,10 @@ impl App {
                         .then_some(&protector as &dyn wren_store::KeyProtector),
                 );
                 match result {
-                    Ok(()) => {
+                    Ok(left) => {
+                        if left > 0 {
+                            tracing::warn!(left, "some recordings could not be converted");
+                        }
                         *lock(&self.history) = health::History::Ready {
                             encrypted: a.privacy.encrypt,
                         };

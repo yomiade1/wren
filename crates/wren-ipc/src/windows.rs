@@ -36,8 +36,9 @@ use windows::Win32::Security::Authorization::{
 };
 use windows::Win32::Security::{
     GetTokenInformation, RevertToSelf, SecurityIdentification, TokenImpersonationLevel, TokenUser,
-    DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-    SECURITY_ATTRIBUTES, SECURITY_IMPERSONATION_LEVEL, TOKEN_QUERY, TOKEN_USER,
+    DACL_SECURITY_INFORMATION, LABEL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
+    PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_IMPERSONATION_LEVEL, TOKEN_QUERY,
+    TOKEN_USER,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED,
@@ -452,7 +453,7 @@ impl Listener {
         Stopper(Arc::clone(&self.stop))
     }
 
-    /// The pipe's owner and access list in SDDL, for tests and diagnostics.
+    /// The pipe's owner, access list and integrity label in SDDL, for tests and diagnostics.
     pub fn security(&self) -> Result<String, WrenError> {
         let mut sd = PSECURITY_DESCRIPTOR::default();
         // SAFETY: valid handle; `sd` is freed by `Local`.
@@ -460,7 +461,7 @@ impl Listener {
             GetSecurityInfo(
                 self.pipe.0,
                 SE_KERNEL_OBJECT,
-                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
                 None,
                 None,
                 None,
@@ -478,7 +479,7 @@ impl Listener {
             ConvertSecurityDescriptorToStringSecurityDescriptorW(
                 sd,
                 SDDL_REVISION_1,
-                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
                 &mut text,
                 None,
             )
@@ -628,9 +629,11 @@ impl Listener {
     }
 }
 
-/// Owner: the user. DACL, protected: deny network logons, allow the user.
+/// Owner: the user. DACL, protected: deny network logons, allow the user. Mandatory label:
+/// medium integrity, no read or write from below, so a sandboxed (low-integrity) program
+/// running as the same user cannot connect at all, not even to hold the pipe busy.
 fn pipe_sddl(sid: &str) -> String {
-    format!("O:{sid}D:P(D;;GA;;;NU)(A;;GA;;;{sid})")
+    format!("O:{sid}D:P(D;;GA;;;NU)(A;;GA;;;{sid})S:(ML;;NWNR;;;ME)")
 }
 
 // --- Client --------------------------------------------------------------------------------
@@ -858,6 +861,8 @@ mod tests {
         assert!(sddl.contains("D:P"), "DACL must be protected: {sddl}");
         assert!(sddl.contains(";;;NU)") && sddl.contains("(D;"), "{sddl}");
         assert_eq!(sddl.matches("(A;").count(), 1, "one allow entry: {sddl}");
+        // Medium integrity label, no read or write from a lower level.
+        assert!(sddl.contains("(ML;;NWNR;;;ME)"), "{sddl}");
         assert!(
             names.iter().any(|n| sddl.contains(&format!(";;;{n})"))),
             "{sddl}"

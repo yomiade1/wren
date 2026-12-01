@@ -328,10 +328,22 @@ fn clamp_into(value: &mut u32, (low, high): (u32, u32), field: &str, adjusted: &
     }
 }
 
-/// Keeps the first of each key (compared without case), trims, and drops blanks.
+/// Most entries in each vocabulary list (terms, replacements, snippets). Far more than a
+/// person keeps; it bounds what an imported file can add.
+pub const MAX_VOCABULARY_ENTRIES: usize = 5_000;
+/// Longest term, "heard" phrase or snippet trigger, in characters.
+pub const MAX_VOCABULARY_KEY_CHARS: usize = 200;
+/// Longest replacement or snippet text, in characters.
+pub const MAX_VOCABULARY_VALUE_CHARS: usize = 20_000;
+/// Most text in the whole vocabulary, in bytes. Keeps the settings file well under the size
+/// at which loading treats it as damaged ([`MAX_JSON_BYTES`]), whatever is imported.
+pub const MAX_VOCABULARY_BYTES: usize = 2 * 1024 * 1024;
+
+/// Keeps the first of each key (compared without case), trims, and drops blanks and keys
+/// longer than [`MAX_VOCABULARY_KEY_CHARS`].
 fn dedupe<T>(items: &mut Vec<T>, key: impl Fn(&mut T) -> &mut String) -> bool {
     let before = items.len();
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut trimmed = false;
     items.retain_mut(|item| {
         let text = key(item);
@@ -339,14 +351,50 @@ fn dedupe<T>(items: &mut Vec<T>, key: impl Fn(&mut T) -> &mut String) -> bool {
             *text = text.trim().to_owned();
             trimmed = true;
         }
-        let folded = text.to_lowercase();
-        if folded.is_empty() || seen.contains(&folded) {
+        if text.chars().count() > MAX_VOCABULARY_KEY_CHARS {
             return false;
         }
-        seen.push(folded);
-        true
+        let folded = text.to_lowercase();
+        !folded.is_empty() && seen.insert(folded)
     });
     trimmed || items.len() != before
+}
+
+/// Applies the vocabulary limits: over-long texts and entries past the limits are dropped
+/// (the first entries are the ones kept). Returns whether anything was dropped.
+fn limit_vocabulary(vocabulary: &mut Vocabulary) -> bool {
+    let before = (
+        vocabulary.terms.len(),
+        vocabulary.replacements.len(),
+        vocabulary.snippets.len(),
+    );
+    let fits = |text: &str| text.chars().count() <= MAX_VOCABULARY_VALUE_CHARS;
+    vocabulary.replacements.retain(|r| fits(&r.written));
+    vocabulary.snippets.retain(|s| fits(&s.expansion));
+    vocabulary.terms.truncate(MAX_VOCABULARY_ENTRIES);
+    vocabulary.replacements.truncate(MAX_VOCABULARY_ENTRIES);
+    vocabulary.snippets.truncate(MAX_VOCABULARY_ENTRIES);
+    let mut left = MAX_VOCABULARY_BYTES;
+    let mut take = |bytes: usize| match left.checked_sub(bytes) {
+        Some(rest) => {
+            left = rest;
+            true
+        }
+        None => false,
+    };
+    vocabulary.terms.retain(|t| take(t.text.len()));
+    vocabulary
+        .replacements
+        .retain(|r| take(r.heard.len() + r.written.len()));
+    vocabulary
+        .snippets
+        .retain(|s| take(s.trigger.len() + s.expansion.len()));
+    before
+        != (
+            vocabulary.terms.len(),
+            vocabulary.replacements.len(),
+            vocabulary.snippets.len(),
+        )
 }
 
 impl Config {
@@ -437,6 +485,9 @@ impl Config {
         if dedupe(&mut vocabulary.snippets, |snippet| &mut snippet.trigger) {
             adjusted.push("vocabulary.snippets".to_owned());
         }
+        if limit_vocabulary(vocabulary) {
+            adjusted.push("vocabulary (limits)".to_owned());
+        }
         adjusted
     }
 }
@@ -478,6 +529,13 @@ struct OnDisk<'a> {
     version: u32,
     settings: &'a Settings,
     vocabulary: &'a Vocabulary,
+}
+
+/// The file's bytes without a leading UTF-8 byte-order mark. Some editors and Windows
+/// PowerShell's `Set-Content -Encoding utf8` put one at the start of a file; a settings file
+/// edited by hand must not be thrown away as damaged over three invisible bytes.
+fn without_bom(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)
 }
 
 fn io_error(context: &'static str, path: &Path) -> impl FnOnce(std::io::Error) -> WrenError {
@@ -532,7 +590,7 @@ impl SettingsFile {
             Err(error) => return Err(io_error("read settings", &self.path)(error)),
         };
 
-        let root = match serde_json::from_slice::<Value>(&bytes) {
+        let root = match serde_json::from_slice::<Value>(without_bom(&bytes)) {
             Ok(Value::Object(root)) => root,
             _ => return Ok(self.damaged(now)),
         };
@@ -570,7 +628,7 @@ impl SettingsFile {
             }
             Err(error) => return Err(io_error("read settings", &self.path)(error)),
         };
-        let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes) else {
+        let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(without_bom(&bytes)) else {
             return Ok(Config::default());
         };
         self.refuse_newer(&root)?;
@@ -615,7 +673,7 @@ impl SettingsFile {
     pub fn save(&self, config: &Config) -> Result<(), WrenError> {
         // Never write over settings saved by a newer version.
         if let Ok(bytes) = read_limited(&self.path, MAX_JSON_BYTES) {
-            if let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes) {
+            if let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(without_bom(&bytes)) {
                 self.refuse_newer(&root)?;
             }
         }
@@ -635,7 +693,7 @@ impl SettingsFile {
         let backup = self.backup_path();
         let bytes = read_limited(&backup, MAX_JSON_BYTES)
             .map_err(io_error("read settings backup", &backup))?;
-        match serde_json::from_slice::<Value>(&bytes) {
+        match serde_json::from_slice::<Value>(without_bom(&bytes)) {
             Ok(Value::Object(root)) => self.refuse_newer(&root)?,
             _ => {
                 return Err(WrenError::Io {
@@ -881,6 +939,26 @@ mod tests {
             text.starts_with("{\n  \"version\": 1,"),
             "hand-readable: {text}"
         );
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_damage() {
+        // Saved by hand from an editor (or PowerShell) that starts UTF-8 files with a mark.
+        let (_dir, settings) = file();
+        let text = "\u{feff}{ \"settings\": { \"general\": { \"theme\": \"dark\" } } }";
+        fs::write(settings.path(), text).expect("write");
+        let loaded = settings.load().expect("load");
+        assert_eq!(loaded.config.settings.general.theme, Theme::Dark);
+        assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+        assert_eq!(
+            settings.read_only().expect("read").settings.general.theme,
+            Theme::Dark
+        );
+        // Saving writes it back without the mark.
+        settings.save(&loaded.config).expect("save");
+        assert!(!fs::read(settings.path())
+            .expect("read")
+            .starts_with(b"\xEF\xBB\xBF"));
     }
 
     #[test]
@@ -1142,6 +1220,47 @@ mod tests {
             "newer_data"
         );
         assert_eq!(fs::read_to_string(settings.path()).expect("read"), newer);
+    }
+
+    #[test]
+    fn vocabulary_limits_bound_what_is_kept() {
+        let mut config = Config::default();
+        // Too many entries, an over-long key and an over-long text.
+        config.vocabulary.terms = (0..MAX_VOCABULARY_ENTRIES + 50)
+            .map(|i| Term::new(format!("term {i}")))
+            .collect();
+        config
+            .vocabulary
+            .terms
+            .insert(0, Term::new("k".repeat(MAX_VOCABULARY_KEY_CHARS + 1)));
+        config.vocabulary.replacements = vec![
+            Replacement::new("ok", "fine"),
+            Replacement::new("long", "x".repeat(MAX_VOCABULARY_VALUE_CHARS + 1)),
+        ];
+        // More text than the whole vocabulary may hold: the first snippets are the ones kept.
+        config.vocabulary.snippets = (0..200)
+            .map(|i| {
+                Snippet::new(
+                    format!("snippet {i}"),
+                    "y".repeat(MAX_VOCABULARY_VALUE_CHARS),
+                )
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let adjusted = config.normalize();
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(adjusted.iter().any(|a| a.starts_with("vocabulary")));
+        assert_eq!(config.vocabulary.terms.len(), MAX_VOCABULARY_ENTRIES);
+        assert_eq!(config.vocabulary.terms[0].text, "term 0");
+        assert_eq!(config.vocabulary.replacements.len(), 1);
+        let kept = config.vocabulary.snippets.len();
+        assert!(kept > 0 && kept < 200, "{kept}");
+        assert_eq!(config.vocabulary.snippets[0].trigger, "snippet 0");
+        // Whatever is kept always fits the size loading accepts.
+        let bytes = encode(&config).expect("encode");
+        assert!((bytes.len() as u64) < MAX_JSON_BYTES);
+        // Normalising again changes nothing.
+        assert!(config.normalize().is_empty());
     }
 
     #[test]

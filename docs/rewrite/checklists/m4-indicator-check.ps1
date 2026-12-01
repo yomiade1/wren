@@ -140,7 +140,10 @@ if ([HudW]::GetForegroundWindow() -eq $hwnd) {
   if ([HudW]::GetForegroundWindow() -eq $hwnd) { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
 }
 $approve = Wait-Line '^HUD command ApproveReview' 4
-Check 'review-enter-inserts-edited-text' ($approve -and $approve -like '*Checked by script.*') "$approve"
+# The command line shows only a length (dictated text is never logged); the demo, whose text
+# is a sample, also prints the text itself.
+$reviewText = Wait-Line '^HUD review-text' 2
+Check 'review-enter-inserts-edited-text' ($approve -and $reviewText -like '*Checked by script.*') "$approve"
 $returned = Wait-Line '^HUD focus returned' 4
 Write-Output $returned
 $kv = Values $returned

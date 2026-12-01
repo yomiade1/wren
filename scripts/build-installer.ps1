@@ -11,6 +11,10 @@
   3. Runs `tauri build` (or `tauri bundle -BundleOnly`, which reuses target\release).
   4. Writes target\release\bundle\SHA256SUMS.txt for the installers (and .sig files).
 
+  -CompileOnly stops after compiling (steps 1 and 2 and `tauri build --no-bundle`): nothing
+  is signed or packaged. The release workflow compiles this way with no secrets present, so
+  no dependency's build script can read the signing keys, then runs -BundleOnly with them.
+
   Signing: see scripts\sign.ps1 (WREN_SIGN_THUMBPRINT, WREN_SIGN_TIMESTAMP_URLS,
   WREN_SIGN_COMMAND). Updater artefacts need TAURI_SIGNING_PRIVATE_KEY (the key file's
   contents or path) and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (empty if none).
@@ -31,10 +35,13 @@ param(
     [switch] $RequireSigning,
     [switch] $UpdaterArtifacts,
     [switch] $BundleOnly,
+    [switch] $CompileOnly,
     [string] $VersionOverride
 )
 
 $ErrorActionPreference = 'Stop'
+if ($BundleOnly -and $CompileOnly) { throw 'Use -BundleOnly or -CompileOnly, not both.' }
+if ($CompileOnly -and ($UpdaterArtifacts -or $RequireSigning)) { throw '-CompileOnly signs nothing; pass the signing options to the -BundleOnly run.' }
 $root = Split-Path -Parent $PSScriptRoot
 $release = Join-Path $root 'target\release'
 $bundleDir = Join-Path $release 'bundle'
@@ -83,6 +90,13 @@ New-Item -ItemType Directory -Force (Split-Path $overlayPath) | Out-Null
 # Update signatures from an earlier build of this version would no longer match.
 Get-ChildItem (Join-Path $bundleDir 'nsis'), (Join-Path $bundleDir 'msi') -Filter "*_${version}_x64*.sig" -ErrorAction SilentlyContinue |
     Remove-Item -Force
+
+if ($CompileOnly) {
+    Write-Host "== tauri build --no-bundle, version $version"
+    node (Join-Path $root 'ui\scripts\tauri.mjs') build --no-bundle --ci --config $overlayPath
+    if ($LASTEXITCODE -ne 0) { throw 'tauri build --no-bundle failed' }
+    return
+}
 
 $verb = if ($BundleOnly) { 'bundle' } else { 'build' }
 Write-Host "== tauri $verb ($($Bundles -join ', ')), version $version"

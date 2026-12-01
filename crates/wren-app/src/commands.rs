@@ -274,23 +274,28 @@ async fn install_update(
     handle: &AppHandle,
     updates: &crate::updates::Updates,
 ) -> Res<()> {
-    use wren_session::State as S;
-    let dictating = app.status().is_some_and(|s| {
-        matches!(
-            s.state,
-            S::Listening { .. } | S::Transcribing | S::Review { .. } | S::Inserting
-        )
-    });
-    if dictating {
-        return Err("Wren is dictating. Install the update when it has finished.".to_owned());
-    }
-    if app.jobs.busy() {
-        return Err(
-            "Wren is transcribing a file. Install the update when it has finished, or cancel it."
-                .to_owned(),
-        );
-    }
-    updates.install(handle).await
+    let may_close = || {
+        use wren_session::State as S;
+        let dictating = app.status().is_some_and(|s| {
+            matches!(
+                s.state,
+                S::Listening { .. } | S::Transcribing | S::Review { .. } | S::Inserting
+            )
+        });
+        if dictating {
+            return Err("Wren is dictating. Install the update when it has finished.".to_owned());
+        }
+        if app.jobs.busy() {
+            return Err(
+                "Wren is transcribing a file. Install the update when it has finished, or cancel it."
+                    .to_owned(),
+            );
+        }
+        Ok(())
+    };
+    // Asked now, and again by `install` once the download is done.
+    may_close()?;
+    updates.install(handle, may_close).await
 }
 
 #[tauri::command]
@@ -670,12 +675,17 @@ pub async fn vocab_import(
     })
     .await??;
     let Some(path) = picked else { return Ok(None) };
-    let bytes = std::fs::read(&path).map_err(|e| format!("Could not read the file: {e}"))?;
-    if bytes.len() > 4 * 1024 * 1024 {
-        return Err(
-            "That file is larger than 4 MB, which is more than a vocabulary list should be.".into(),
-        );
-    }
+    // Size checked before reading, and the read itself stops at the limit.
+    const LIMIT: u64 = 4 * 1024 * 1024;
+    let bytes =
+        match wren_store::files::read_limited(&path, LIMIT) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => return Err(
+                "That file is larger than 4 MB, which is more than a vocabulary list should be."
+                    .into(),
+            ),
+            Err(e) => return Err(format!("Could not read the file: {e}")),
+        };
     let text = String::from_utf8(bytes)
         .map_err(|_| "The file is not UTF-8 text. Save it as UTF-8 and try again.".to_owned())?;
     let mut vocabulary = app.config().vocabulary;
@@ -708,19 +718,11 @@ pub async fn vocab_export(app: Shared<'_>, window: WebviewWindow) -> Res<Option<
 }
 
 fn write_file(path: &std::path::Path, bytes: &[u8]) -> Res<()> {
-    // Written beside the target and moved into place, so a failed write leaves no half file.
-    let tmp = path.with_extension(format!(
-        "{}.wren-tmp",
-        path.extension()
-            .map(|e| e.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    ));
-    std::fs::write(&tmp, bytes)
-        .and_then(|()| std::fs::rename(&tmp, path))
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            format!("Could not save the file: {e}")
-        })
+    // The store's atomic write: a new, randomly named file beside the target (never one that
+    // already exists or a link someone left there), moved into place, so a failed write
+    // leaves no half file.
+    wren_store::files::atomic_write(path, bytes, wren_store::files::Backup::None)
+        .map_err(|e| format!("Could not save the file: {e}"))
 }
 
 fn display_name(path: &std::path::Path) -> String {
