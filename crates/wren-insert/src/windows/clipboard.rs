@@ -12,7 +12,7 @@ use windows::core::HSTRING;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::Graphics::Gdi::{CopyEnhMetaFileW, DeleteEnhMetaFile, HENHMETAFILE};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
+    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner,
     GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
@@ -131,6 +131,11 @@ pub(crate) fn save(_open: &Open) -> Option<Saved> {
         let bytes = unsafe {
             let memory = HGLOBAL(handle.0);
             let size = GlobalSize(memory);
+            // Checked before copying, so a huge clipboard is never copied just to be dropped.
+            if total.saturating_add(size) > MAX_SNAPSHOT_BYTES {
+                tracing::info!("clipboard too large to save; it will not be restored");
+                return None;
+            }
             let ptr = GlobalLock(memory);
             if ptr.is_null() {
                 None
@@ -207,8 +212,9 @@ fn exclude_from_history(skip: &[u32]) {
     }
 }
 
-/// Replaces the clipboard with `text`. Returns the clipboard sequence number afterwards.
-pub(crate) fn put_text(_open: &Open, text: &str) -> Result<u32, WrenError> {
+/// Replaces the clipboard with `text`. The window the clipboard was opened for becomes its
+/// owner. Read [`sequence`] only after the clipboard is closed again.
+pub(crate) fn put_text(_open: &Open, text: &str) -> Result<(), WrenError> {
     let mut wide: Vec<u16> = text.encode_utf16().collect();
     wide.push(0);
     // SAFETY: the clipboard is open; `wide` is viewed as bytes for the copy.
@@ -219,14 +225,25 @@ pub(crate) fn put_text(_open: &Open, text: &str) -> Result<u32, WrenError> {
         return Err(WrenError::ClipboardBusy);
     }
     exclude_from_history(&[]);
-    // SAFETY: no arguments.
-    Ok(unsafe { GetClipboardSequenceNumber() })
+    Ok(())
 }
 
-/// The clipboard has not changed since `sequence`.
-pub(crate) fn unchanged_since(sequence: u32) -> bool {
+/// The clipboard's change counter. Windows raises it again when a changed clipboard is
+/// closed (it adds the formats it derives itself), so the number that identifies "what we
+/// put there" is the one read after closing. Reading it while the clipboard was still open
+/// meant the previous clipboard was never put back (found by the M8 Notepad run).
+pub(crate) fn sequence() -> u32 {
     // SAFETY: no arguments.
-    (unsafe { GetClipboardSequenceNumber() }) == sequence
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+/// The clipboard still holds what `owner` put there: nothing has changed it since
+/// `sequence` was read, and `owner` is still its owner (another app taking the clipboard
+/// between our closing it and reading the counter changes the owner).
+pub(crate) fn still_ours(owner: HWND, sequence: u32) -> bool {
+    // SAFETY: no arguments.
+    let current = unsafe { GetClipboardOwner() };
+    self::sequence() == sequence && current.is_ok_and(|current| current == owner)
 }
 
 /// Puts saved content back (an empty clipboard if nothing was saved).

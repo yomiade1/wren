@@ -5,8 +5,17 @@ name: Release
 # installers, their update signature, latest.json and SHA256SUMS.txt. Publishing the draft
 # (not as a pre-release) is what makes it "latest", and so what installed copies update to.
 #
-# Run by hand (workflow_dispatch) it does the same without a release and without requiring
-# the certificate, and keeps the files as a workflow artifact.
+# Run by hand (workflow_dispatch) it builds and tests the same way without a release and
+# keeps the files as a workflow artifact. A manual run never uses the updater key (only a
+# release tag can produce something installed copies would accept as an update), and uses
+# the code-signing certificate only when run from `main`; from any other branch the
+# installers are unsigned.
+#
+# The job runs in the `release` environment. Keep the signing secrets there, not at
+# repository level, and protect the environment (required reviewer; deployment limited to
+# `v*` tags and `main`): docs/rewrite/decisions/release.md, "Protecting the signing keys".
+# Everything is compiled before any secret is in the environment, so no dependency's build
+# script can read one.
 #
 # Secrets (docs/rewrite/decisions/release.md):
 #   WREN_SIGN_PFX_BASE64, WREN_SIGN_PFX_PASSWORD   code-signing certificate (.pfx, base64)
@@ -30,6 +39,7 @@ jobs:
   release:
     runs-on: windows-latest
     timeout-minutes: 90
+    environment: release
     permissions:
       contents: write
     steps:
@@ -53,15 +63,14 @@ jobs:
       - name: Fetch speech engine and bundled model (SHA-256 pinned)
         shell: pwsh
         run: ./scripts/fetch-deps.ps1
-      - name: Tauri's installer tools (NSIS, WiX, plugins)
-        # Downloaded by the Tauri CLI on first use and checked against its own pinned hashes
-        # every time; caching them avoids a fresh download (and its flakes) on every run.
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/AppData/Local/tauri
-          key: tauri-tools-${{ hashFiles('ui/package-lock.json') }}
+      # No cache of Tauri's installer tools (NSIS, WiX) here, unlike ci.yml: a cache can be
+      # written by any branch's workflow, and these tools build what gets signed. The Tauri
+      # CLI downloads them fresh and checks them against its own pinned hashes.
       - name: Install UI dependencies
         run: npm ci --prefix ui
+      - name: Compile (no secrets in the environment)
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -CompileOnly
       - name: Code-signing certificate
         shell: pwsh
         env:
@@ -69,7 +78,10 @@ jobs:
           PFX_PASSWORD: ${{ secrets.WREN_SIGN_PFX_PASSWORD }}
           SIGN_COMMAND: ${{ vars.WREN_SIGN_COMMAND }}
         run: |
-          if ($env:SIGN_COMMAND) {
+          $release = $env:GITHUB_REF_TYPE -eq 'tag'
+          if (-not $release -and $env:GITHUB_REF -ne 'refs/heads/main') {
+            'Not a release tag and not main: this run builds unsigned installers.'
+          } elseif ($env:SIGN_COMMAND) {
             "WREN_SIGN_COMMAND=$env:SIGN_COMMAND" >> $env:GITHUB_ENV
           } elseif ($env:PFX) {
             $pfx = Join-Path $env:RUNNER_TEMP 'wren-sign.pfx'
@@ -83,17 +95,20 @@ jobs:
           } else {
             'No certificate: this run builds unsigned installers.'
           }
-      - name: Build installers
+      - name: Sign and package the installers
         shell: pwsh
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Empty except on a release tag: only a tag may produce an update signature.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
           $sign = @{}
-          if ($env:GITHUB_REF_TYPE -eq 'tag') { $sign.RequireSigning = $true }
-          if ($env:TAURI_SIGNING_PRIVATE_KEY) { $sign.UpdaterArtifacts = $true }
-          elseif ($env:GITHUB_REF_TYPE -eq 'tag') { throw 'No updater key: set TAURI_SIGNING_PRIVATE_KEY' }
-          ./scripts/build-installer.ps1 @sign
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw 'No updater key: set TAURI_SIGNING_PRIVATE_KEY in the release environment' }
+            $sign.RequireSigning = $true
+            $sign.UpdaterArtifacts = $true
+          }
+          ./scripts/build-installer.ps1 -BundleOnly @sign
       - name: Install and uninstall (disposable runner profile)
         shell: pwsh
         run: |

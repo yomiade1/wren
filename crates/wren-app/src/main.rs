@@ -165,7 +165,19 @@ fn run() -> Result<u8, WrenError> {
                 });
             }
             Err(BindError::AlreadyRunning) => {
-                return hand_over(&data, flags.transcribe.as_deref(), flags.background);
+                match hand_over(&data, flags.transcribe.as_deref(), flags.background) {
+                    // The name is taken, but not by a copy of Wren run by this person in
+                    // this session (the pipe's owner or session is someone else's): another
+                    // account's program made a pipe with Wren's name. Wren must still start;
+                    // only the command line and Explorer cannot reach it, and the health
+                    // check says why. A real second copy passes the check and never gets here.
+                    Err(error @ WrenError::IpcUntrusted { .. }) => {
+                        tracing::error!(code = error.code(), %error, "command pipe name taken by another program");
+                        pipe_state = Err(PIPE_NAME_TAKEN.to_owned());
+                        None
+                    }
+                    other => return other,
+                }
             }
             Err(BindError::Failed(error)) => {
                 // Wren still works; the CLI and Explorer cannot reach it (health says so).
@@ -199,12 +211,18 @@ fn run() -> Result<u8, WrenError> {
     let background = flags.background;
     let transcribe = flags.transcribe.clone();
     let app = tauri::Builder::default()
+        // No raw device input. By default the window toolkit registers the process for raw
+        // keyboard and mouse input while one of its windows has focus, and Windows then stops
+        // calling this process's low-level keyboard hook: the dictation key did nothing with
+        // Wren's own window in front (found in M5). Wren uses no device events, so turn them
+        // off. Checked by docs/rewrite/checklists/m8-own-window-key-check.ps1.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         // Used only from Rust (src/updates.rs); no window is given the plugin's own commands.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(indicator::DebugMenu(flags.debug_indicator))
         .manage(mic::Monitor::default())
         .manage(mic::Practice::default())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guarded(tauri::generate_handler![
             indicator::hud_ready,
             indicator::hud_measured,
             indicator::hud_action,
@@ -258,7 +276,7 @@ fn run() -> Result<u8, WrenError> {
             commands::practice_start,
             commands::practice_stop,
             commands::practice_cancel,
-        ])
+        ]))
         .setup(move |app| {
             let handle = app.handle();
             let dictation = &config.settings.dictation;
@@ -267,7 +285,10 @@ fn run() -> Result<u8, WrenError> {
                 dictation.shortcut_key,
                 dictation.indicator_position,
                 dictation.indicator_size,
-                indicator::Options { echo: hud_echo },
+                indicator::Options {
+                    echo: hud_echo,
+                    sample_text: hud_demo,
+                },
             )?;
             app.manage(hud.clone());
             if hud_demo {
@@ -372,6 +393,33 @@ fn run() -> Result<u8, WrenError> {
     Ok(u8::try_from(code).unwrap_or(1))
 }
 
+/// Shown by the health check when another program holds Wren's pipe name.
+const PIPE_NAME_TAKEN: &str = "Another program on this PC is using the name Wren receives commands on, so wren-cli and Explorer cannot reach Wren. Wren itself works. Signing out and in again usually clears it.";
+
+/// What each window may call. The recording indicator's page may call only its own three
+/// commands (`hud_*`), and no other window may call those: the indicator sits on top of
+/// other apps and never needs history, settings, files or pasting. Tauri checks app commands
+/// per window only when the app declares a permission for each one; this does the same in one
+/// place. Returns the refusal when the call is not allowed.
+fn window_may_call(window: &str, command: &str) -> bool {
+    (window == indicator::LABEL) == command.starts_with("hud_")
+}
+
+/// Wraps the generated command handler with [`window_may_call`].
+fn guarded<R: tauri::Runtime>(
+    inner: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        let window = invoke.message.webview_ref().label().to_owned();
+        if !window_may_call(&window, invoke.message.command()) {
+            tracing::warn!(%window, command = invoke.message.command(), "command refused for this window");
+            invoke.resolver.reject("This window cannot do that.");
+            return true;
+        }
+        inner(invoke)
+    }
+}
+
 fn bind_pipe(data: &DataDir) -> Result<Listener, BindError> {
     let scope = Scope::for_data_dir(data.root()).map_err(BindError::Failed)?;
     Listener::bind(&scope)
@@ -474,6 +522,24 @@ mod tests {
         assert!(path.ends_with("talk.mp3"));
         assert!(flags(&os(&["--transcribe"])).is_err());
         assert!(flags(&os(&["--transcribe", "a.wav", "--transcribe", "b.wav"])).is_err());
+    }
+
+    #[test]
+    fn the_indicator_window_may_only_call_its_own_commands() {
+        assert!(window_may_call("indicator", "hud_ready"));
+        assert!(window_may_call("indicator", "hud_action"));
+        for command in [
+            "paste_text",
+            "history_page",
+            "update_config",
+            "update_install",
+        ] {
+            assert!(!window_may_call("indicator", command), "{command}");
+            assert!(window_may_call("main", command), "{command}");
+            assert!(window_may_call("flyout", command), "{command}");
+        }
+        assert!(!window_may_call("main", "hud_action"));
+        assert!(!window_may_call("flyout", "hud_ready"));
     }
 
     #[test]

@@ -98,13 +98,39 @@ impl Store {
             .map(|protector| Cipher::load_or_create(&paths.key, protector))
             .transpose()?;
         let opened = History::open(&paths.history, cipher.clone(), limits)?;
-        Ok(Self {
+        let mut store = Self {
             history: opened.history,
             recordings: Recordings::new(paths.recordings.clone()),
             cipher,
             paths,
             recovered_from: opened.recovered_from,
-        })
+        };
+        store.finish_encrypting();
+        Ok(store)
+    }
+
+    /// With encryption on: seals anything still stored in the clear, which is what an
+    /// interrupted switch (a crash, a locked recording) leaves behind. Without this the
+    /// setting would say "encrypted" while old text or audio stayed readable. Failures are
+    /// logged and tried again at the next start; opening the store never fails over them.
+    fn finish_encrypting(&mut self) {
+        if self.cipher.is_none() {
+            return;
+        }
+        match self.history.has_text_stored_as(false) {
+            Ok(false) => {}
+            Ok(true) => {
+                if let Err(error) = self.history.set_cipher(self.cipher.clone()) {
+                    tracing::warn!(code = error.code(), "history text left unencrypted");
+                }
+            }
+            Err(error) => tracing::warn!(code = error.code(), "could not check history"),
+        }
+        match self.convert_recordings(None) {
+            Ok(0) => {}
+            Ok(left) => tracing::warn!(left, "recordings left unencrypted"),
+            Err(error) => tracing::warn!(code = error.code(), "could not check recordings"),
+        }
     }
 
     pub fn paths(&self) -> &StorePaths {
@@ -184,7 +210,37 @@ impl Store {
     pub fn clear(&mut self) -> Result<u64, WrenError> {
         // Audio first: if it fails, the entries that point at it are still there to retry.
         self.recordings.clear()?;
-        self.history.clear()
+        let removed = self.history.clear()?;
+        self.delete_kept_damaged_history();
+        Ok(removed)
+    }
+
+    /// A history database that could not be read is kept beside the new one as
+    /// `history.db.corrupt-<time>` (and may hold readable text). "Clear history" means all
+    /// of it, so those copies go too. Only plain files with exactly that name pattern.
+    fn delete_kept_damaged_history(&self) {
+        let (Some(folder), Some(name)) = (
+            self.paths.history.parent(),
+            self.paths.history.file_name().and_then(|n| n.to_str()),
+        ) else {
+            return;
+        };
+        let prefix = format!("{name}.corrupt-");
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let ours = entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with(&prefix));
+            let plain_file = entry.file_type().is_ok_and(|t| t.is_file());
+            if ours && plain_file {
+                if let Err(error) = std::fs::remove_file(entry.path()) {
+                    tracing::warn!(%error, "could not delete a kept damaged history file");
+                }
+            }
+        }
     }
 
     /// Deletes the audio that `policy` no longer keeps and clears those entries' references.
@@ -201,17 +257,29 @@ impl Store {
 
     /// Turns encryption on or off and converts what is already stored: history text in one
     /// transaction, then each recording.
+    ///
+    /// An error means nothing changed. `Ok(n)` means the switch happened and new data uses
+    /// it; `n` recordings could not be converted (unreadable or locked) and stay as they
+    /// were. With encryption on, those are tried again each time the store is opened.
     pub fn set_encryption(
         &mut self,
         protector: Option<&dyn KeyProtector>,
-    ) -> Result<(), WrenError> {
+    ) -> Result<usize, WrenError> {
         let target = protector
             .map(|protector| Cipher::load_or_create(&self.paths.key, protector))
             .transpose()?;
         self.history.set_cipher(target.clone())?;
+        // From here on new recordings follow the setting, whatever happens to the old ones.
+        let old = std::mem::replace(&mut self.cipher, target);
+        self.convert_recordings(old.as_ref())
+    }
 
-        // Recordings are re-saved one by one under the new scheme; history follows each.
-        let old = self.cipher.clone();
+    /// Re-saves every recording that is stored the other way round from the current
+    /// setting; `old` is the key the sealed ones were written with. One that fails is left
+    /// as it is and counted; the rest still go ahead.
+    fn convert_recordings(&mut self, old: Option<&Cipher>) -> Result<usize, WrenError> {
+        let target = self.cipher.clone();
+        let mut left = 0;
         for name in self.recordings.list()? {
             let sealed = name.to_ascii_lowercase().ends_with(".wav.enc");
             if sealed == target.is_some() {
@@ -224,17 +292,22 @@ impl Store {
             else {
                 continue;
             };
-            let audio = self.recordings.read(&name, old.as_ref())?;
-            let new_name = self.recordings.save(id, &audio, target.as_ref())?;
-            self.history
-                .forget_recordings(std::slice::from_ref(&name))?;
-            if self.history.get(id)?.is_some() {
-                self.history.set_recording(id, Some(&new_name))?;
+            let converted = (|| -> Result<(), WrenError> {
+                let audio = self.recordings.read(&name, old)?;
+                let new_name = self.recordings.save(id, &audio, target.as_ref())?;
+                self.history
+                    .forget_recordings(std::slice::from_ref(&name))?;
+                if self.history.get(id)?.is_some() {
+                    self.history.set_recording(id, Some(&new_name))?;
+                }
+                self.recordings.delete(&name).map(|_| ())
+            })();
+            if let Err(error) = converted {
+                tracing::warn!(code = error.code(), "a recording could not be converted");
+                left += 1;
             }
-            self.recordings.delete(&name)?;
         }
-        self.cipher = target;
-        Ok(())
+        Ok(left)
     }
 }
 
@@ -523,6 +596,88 @@ mod tests {
         let kept = store.recovered_from().expect("reported").to_path_buf();
         assert_eq!(fs::read(kept).expect("kept"), b"not a database");
         assert_eq!(store.history().count().expect("count"), 0);
+    }
+
+    fn recording_names(store: &Store) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(&store.paths().recordings)
+            .expect("list")
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn opening_with_encryption_seals_what_an_interrupted_switch_left() {
+        // The setting says "encrypted" but the conversion never ran (a crash in between).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let protector = FakeProtector { user: 5 };
+        let mut store = Store::open(dir.path(), None, Limits::default()).expect("open");
+        let saved = store
+            .add(&entry("Left in the clear"), Some(b"plain audio"))
+            .expect("add");
+        drop(store);
+
+        let store =
+            Store::open(dir.path(), Some(&protector), Limits::default()).expect("open encrypted");
+        assert!(!store.history().has_text_stored_as(false).expect("check"));
+        let names = recording_names(&store);
+        assert!(names.iter().all(|n| n.ends_with(".wav.enc")), "{names:?}");
+        assert_eq!(
+            store
+                .history()
+                .get(saved.id)
+                .expect("get")
+                .expect("entry")
+                .text,
+            "Left in the clear"
+        );
+        assert_eq!(
+            store.recording(saved.id).expect("recording").as_deref(),
+            Some(&b"plain audio"[..])
+        );
+    }
+
+    #[test]
+    fn one_unreadable_recording_does_not_stop_the_switch() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let protector = FakeProtector { user: 5 };
+        let mut store = Store::open(dir.path(), Some(&protector), Limits::default()).expect("open");
+        let first = store.add(&entry("One"), Some(b"audio one")).expect("add");
+        let second = store.add(&entry("Two"), Some(b"audio two")).expect("add");
+        // The first recording is damaged on disk and can no longer be unsealed.
+        let damaged = store.paths().recordings.join(saved_name(&first));
+        fs::write(&damaged, b"not a sealed recording").expect("damage");
+
+        assert_eq!(store.set_encryption(None).expect("switch"), 1);
+        // The switch happened: text and the other recording are converted, new data is plain.
+        assert!(!store.is_encrypted());
+        assert!(!store.history().has_text_stored_as(true).expect("check"));
+        assert_eq!(
+            store.recording(second.id).expect("recording").as_deref(),
+            Some(&b"audio two"[..])
+        );
+        let third = store
+            .add(&entry("Three"), Some(b"audio three"))
+            .expect("add");
+        assert!(saved_name(&third).ends_with(".wav"));
+        // The damaged one is left as it was, not deleted.
+        assert!(damaged.exists());
+    }
+
+    #[test]
+    fn clear_also_deletes_kept_copies_of_a_damaged_history() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::write(dir.path().join("history.db"), b"not a database").expect("write");
+        fs::write(dir.path().join("notes.txt"), b"mine").expect("write");
+        let mut store = Store::open(dir.path(), None, Limits::default()).expect("open");
+        let kept = store.recovered_from().expect("reported").to_path_buf();
+        assert!(kept.exists());
+        store.clear().expect("clear");
+        assert!(!kept.exists(), "the kept copy may hold readable text");
+        assert!(dir.path().join("notes.txt").exists());
+        assert!(dir.path().join("history.db").exists());
     }
 
     #[test]

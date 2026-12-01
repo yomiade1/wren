@@ -15,7 +15,7 @@ use wren_audio::{
 };
 use wren_core::CancelToken;
 use wren_input::{HookShared, KeyEvent};
-use wren_insert::{Correction, Inserter, Target};
+use wren_insert::{Correction, InsertOptions, Inserter, Target};
 use wren_speech::{LiveOptions, LiveTranscriber, SharedEngine, PAUSE_GAP_MS};
 use wren_store::settings::Config;
 use wren_store::Store;
@@ -331,8 +331,36 @@ impl Driver {
                 let inserter = Arc::clone(&self.services.inserter);
                 let me = self.me.clone();
                 spawn("wren-insert-job", move || {
+                    let started = Instant::now();
                     let result = inserter
                         .insert(&target, &text, options)
+                        .map_err(|e| (Problem::from(&e.error), e.on_clipboard));
+                    tracing::info!(
+                        session,
+                        insert_ms = started.elapsed().as_millis() as u64,
+                        outcome = match &result {
+                            Ok(_) => "delivered",
+                            Err((problem, _)) => problem.code,
+                        },
+                        "insertion finished"
+                    );
+                    me.input(Input::Inserted {
+                        session,
+                        app: None,
+                        result,
+                    });
+                });
+            }
+            Effect::CopyText { session, text } => {
+                let inserter = Arc::clone(&self.services.inserter);
+                let me = self.me.clone();
+                spawn("wren-copy-job", move || {
+                    let options = InsertOptions {
+                        copy_only: true,
+                        restore_clipboard: false,
+                    };
+                    let result = inserter
+                        .insert(&Target::default(), &text, options)
                         .map_err(|e| (Problem::from(&e.error), e.on_clipboard));
                     me.input(Input::Inserted {
                         session,
@@ -493,14 +521,25 @@ impl Driver {
         let model = self.model.clone();
         let me = self.me.clone();
         spawn("wren-recognize", move || {
+            let released = Instant::now();
             let result: Result<Heard, Problem> = (|| {
                 let captured = recording.stop().map_err(|e| Problem::from(&e))?;
+                let stopped = released.elapsed();
                 if cue {
                     // Only after the microphone has stopped, so it cannot be recorded (R15).
                     cues.play(Cue::Stop, None);
                 }
                 let recognition = wren_speech::recognize(&engine, &captured.samples, &cancel)
                     .map_err(|e| Problem::from(&e))?;
+                // Durations only, never what was said: these lines are how "time from
+                // letting go of the key to text" is measured (docs/validation.md).
+                tracing::info!(
+                    session,
+                    audio_ms = captured.duration().as_millis() as u64,
+                    stop_ms = stopped.as_millis() as u64,
+                    recognise_ms = (released.elapsed() - stopped).as_millis() as u64,
+                    "recognised"
+                );
                 Ok(Heard {
                     raw: recognition.text.trim().to_owned(),
                     with_pauses: recognition.text_with_pauses(PAUSE_GAP_MS),

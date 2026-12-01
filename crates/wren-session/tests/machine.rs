@@ -1002,6 +1002,66 @@ fn retry_pastes_the_kept_text_into_the_current_app_without_saving_again() {
 }
 
 #[test]
+fn kept_text_can_be_copied_when_it_was_not_put_on_the_clipboard() {
+    // The clipboard was locked when the paste was refused, so the text is only on the
+    // indicator: Copy puts it on the clipboard, and a second failure still keeps it.
+    let mut b = Bench::new();
+    b.hold(0, 1_000);
+    b.transcribed(1_100, 1, "hello");
+    b.at(
+        1_200,
+        Input::Inserted {
+            session: 1,
+            app: None,
+            result: Err((problem(WrenError::ClipboardBusy), false)),
+        },
+    );
+    let fx = b.command(3_000, Command::CopyKept);
+    assert!(has(
+        &fx,
+        |e| matches!(e, Effect::CopyText { session: 2, text } if text == "Hello.")
+    ));
+    assert!(!has(&fx, |e| matches!(e, Effect::PasteElsewhere { .. })));
+    // Still locked: the same failure, with the text kept.
+    b.at(
+        3_100,
+        Input::Inserted {
+            session: 2,
+            app: None,
+            result: Err((problem(WrenError::ClipboardBusy), false)),
+        },
+    );
+    assert!(matches!(
+        b.state(),
+        State::Failed(Failure::NotInserted { text, on_clipboard: false, .. }) if text == "Hello."
+    ));
+    // The second try works; nothing is saved to history a second time.
+    b.command(4_000, Command::CopyKept);
+    let fx = b.at(
+        4_100,
+        Input::Inserted {
+            session: 3,
+            app: None,
+            result: Ok(Delivery::Copied),
+        },
+    );
+    assert_eq!(saved_outcome(&fx), None);
+    assert!(matches!(
+        b.state(),
+        State::Inserted {
+            delivery: Delivery::Copied,
+            ..
+        }
+    ));
+    // Copy does nothing when there is no kept text.
+    let mut idle = Bench::new();
+    assert!(!has(&idle.command(0, Command::CopyKept), |e| matches!(
+        e,
+        Effect::CopyText { .. }
+    )));
+}
+
+#[test]
 fn paste_from_history_goes_to_the_last_app() {
     // Finding R7.
     let mut b = Bench::new();

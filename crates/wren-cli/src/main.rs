@@ -60,27 +60,43 @@ impl Backend for Real {
 #[cfg(all(windows, feature = "engine"))]
 fn load_engine_library() -> Result<(), WrenError> {
     use windows::core::HSTRING;
-    use windows::Win32::System::LibraryLoader::{LoadLibraryW, SetDllDirectoryW};
+    use windows::Win32::System::LibraryLoader::{
+        LoadLibraryExW, SetDllDirectoryW, LOAD_WITH_ALTERED_SEARCH_PATH,
+    };
     const DLL: &str = "sherpa-onnx-c-api.dll";
     let failed = |reason: String| WrenError::EngineFailed { reason };
     let exe = std::env::current_exe().map_err(|e| failed(e.to_string()))?;
     let here = exe
         .parent()
-        .map(std::path::Path::to_path_buf)
-        .unwrap_or_default();
-    if !here.join(DLL).is_file() {
-        if let Some(install) = here.parent().filter(|up| up.join(DLL).is_file()) {
-            // SAFETY: a valid, NUL-terminated path.
-            unsafe { SetDllDirectoryW(&HSTRING::from(install)) }
-                .map_err(|e| failed(format!("cannot use {}: {e}", install.display())))?;
-        }
+        .filter(|folder| folder.is_absolute())
+        .ok_or_else(|| failed("cannot tell where wren-cli.exe is".to_owned()))?;
+    // Only ever loaded by its full path from one of these two folders. If it is in neither,
+    // nothing is loaded: asking Windows for it by name alone would also look in the current
+    // folder and along the PATH, where anyone could have put a file with that name.
+    let folder = [Some(here), here.parent()]
+        .into_iter()
+        .flatten()
+        .find(|folder| folder.join(DLL).is_file())
+        .ok_or_else(|| {
+            failed(format!(
+                "{DLL} was not found next to wren-cli.exe or in the folder above it. Reinstall Wren."
+            ))
+        })?;
+    // Later loads by name (the delay-loaded import itself) look in that folder, and no
+    // longer in the current folder.
+    // SAFETY: a valid, NUL-terminated path.
+    unsafe { SetDllDirectoryW(&HSTRING::from(folder)) }
+        .map_err(|e| failed(format!("cannot use {}: {e}", folder.display())))?;
+    // SAFETY: loads a library by its full path; its own imports are looked for in its
+    // folder first. It stays loaded for the life of the process.
+    unsafe {
+        LoadLibraryExW(
+            &HSTRING::from(folder.join(DLL).as_os_str()),
+            None,
+            LOAD_WITH_ALTERED_SEARCH_PATH,
+        )
     }
-    // SAFETY: loads a library by name; it stays loaded for the life of the process.
-    unsafe { LoadLibraryW(&HSTRING::from(DLL)) }.map_err(|e| {
-        failed(format!(
-            "{DLL} was not found next to wren-cli.exe or in the folder above it ({e}). Reinstall Wren."
-        ))
-    })?;
+    .map_err(|e| failed(format!("{DLL} could not be loaded ({e}). Reinstall Wren.")))?;
     Ok(())
 }
 

@@ -171,10 +171,11 @@ export function initVocab(): void {
   });
   $("#v-import").addEventListener("click", async () => {
     try {
-      const r = await call<{ added: number; duplicates: number; bad_lines: number[] } | null>("vocab_import", { kind });
+      const r = await call<{ added: number; duplicates: number; bad_lines: number[]; over_limit: number } | null>("vocab_import", { kind });
       if (!r) return;
       const parts = [`Added ${r.added}`];
       if (r.duplicates) parts.push(`${r.duplicates} already in the list`);
+      if (r.over_limit) parts.push(`${r.over_limit} left out because the list is full`);
       if (r.bad_lines.length) parts.push(`could not read line${r.bad_lines.length > 1 ? "s" : ""} ${r.bad_lines.slice(0, 5).join(", ")}${r.bad_lines.length > 5 ? "…" : ""}`);
       toast(parts.join(" · "));
     } catch (e) {

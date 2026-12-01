@@ -198,6 +198,17 @@ try {
     } finally { subst "${letter}:" /D }
     Check (Wait-For { -not (Test-Path $defaultDir) } 60) 'clean before the next step'
 
+    Write-Host "== A folder with ; or % in its name is refused"
+    # <install>\bin goes on the PATH, where ; would split the entry and %NAME% would expand.
+    foreach ($bad in @('Wren;Dir', 'Wren %TEMP% Dir')) {
+        $badDir = Join-Path $work $bad
+        $code = Invoke-Exe $Installer "/S /NS /D=$badDir"
+        Check ($code -ne 0) "'$bad' refused (exit code $code)"
+        Check (-not (Test-Path (Join-Path $badDir 'wren.exe'))) "'$bad': nothing installed"
+        Check ($null -eq (Get-Uninstall)) "'$bad': no Installed apps entry"
+        Check ((Get-RawPath 'User').Text -ceq $base) "'$bad': PATH untouched"
+    }
+
     $settingsMarker = Join-Path $dataDir 'installer-test-marker.txt'
     if ($OldInstaller) {
         Write-Host "== Older version, running, then upgraded"

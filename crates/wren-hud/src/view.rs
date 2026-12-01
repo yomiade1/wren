@@ -60,6 +60,8 @@ pub enum Action {
     Discard,
     /// After "Couldn't paste": paste the kept text where the cursor is now.
     TryAgain,
+    /// After "Couldn't paste", when the text is not on the clipboard: put it there.
+    CopyKept,
     /// Clear a result or a problem.
     Dismiss,
 }
@@ -74,6 +76,7 @@ impl Action {
             Self::Insert => Command::ApproveReview(text.unwrap_or_default()),
             Self::Copy => Command::CopyReview(text.unwrap_or_default()),
             Self::TryAgain => Command::RetryInsert,
+            Self::CopyKept => Command::CopyKept,
             Self::Dismiss => Command::Dismiss,
         }
     }
@@ -281,10 +284,16 @@ fn failed(failure: &Failure) -> View {
                 meta: None,
                 detail: Some(detail),
                 text: Some(text.clone()),
-                buttons: vec![
-                    dismiss(),
-                    button(Action::TryAgain, "Try pasting again", None, true),
-                ],
+                // Text in a window that never takes focus cannot be selected, so when Wren
+                // could not put it on the clipboard at the time there is a button to try now.
+                buttons: [
+                    Some(dismiss()),
+                    (!*on_clipboard).then(|| button(Action::CopyKept, "Copy", None, false)),
+                    Some(button(Action::TryAgain, "Try pasting again", None, true)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect(),
                 wants_focus: false,
                 hide_after_ms: None,
             }
@@ -524,6 +533,11 @@ pub(crate) mod tests {
             assert!(detail.contains(expect), "{detail}");
             assert_eq!(v.hide_after_ms, None, "the text must stay visible");
             assert!(v.buttons.iter().any(|b| b.action == Action::TryAgain));
+            // Copy is offered exactly when the text is not already on the clipboard.
+            assert_eq!(
+                v.buttons.iter().any(|b| b.action == Action::CopyKept),
+                !on_clipboard
+            );
         }
     }
 
@@ -564,6 +578,7 @@ pub(crate) mod tests {
             Command::CopyReview("edited".into())
         );
         assert_eq!(Action::TryAgain.command(None), Command::RetryInsert);
+        assert_eq!(Action::CopyKept.command(None), Command::CopyKept);
         assert_eq!(Action::Dismiss.command(None), Command::Dismiss);
     }
 

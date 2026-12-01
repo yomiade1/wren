@@ -427,6 +427,19 @@ Section Install
     ${EndIf}
     Abort "Choose a folder for Wren, not the root of a drive: $INSTDIR"
   ${EndIf}
+  ; WREN: no `;` or `%` in the folder name. `<install>\bin` goes on the PATH, where `;` would
+  ; split it into two entries and `%NAME%` would be expanded by Windows; the same text is
+  ; also passed to cmd.exe by the in-place uninstall below.
+  ${StrLoc} $R1 $INSTDIR ";" ">"
+  ${StrLoc} $R2 $INSTDIR "%" ">"
+  ${If} $R1 != ""
+  ${OrIf} $R2 != ""
+    ${If} ${Silent}
+      !insertmacro WriteErrorToConsole "Choose a folder for Wren without ; or % in its name: $INSTDIR$\n"
+      Abort
+    ${EndIf}
+    Abort "Choose a folder for Wren without ; or % in its name: $INSTDIR"
+  ${EndIf}
 
   SetOutPath $INSTDIR
 
@@ -732,8 +745,10 @@ Section Uninstall
   ${GetOptions} $CMDLINE "/INPLACE" $R0
   ${IfNot} ${Errors}
   ${AndIf} $EXEDIR == $INSTDIR
-    SetOutPath "$TEMP"
-    ExecShell "" "$SYSDIR\cmd.exe" '/d /c for /l %i in (1,1,30) do (ping -n 2 127.0.0.1 >nul & del /f /q "$INSTDIR\uninstall.exe" 2>nul & if not exist "$INSTDIR\uninstall.exe" (rmdir "$INSTDIR" 2>nul & exit))' SW_HIDE
+    ; The command runs from the Windows system folder and names `ping.exe` by its full path:
+    ; cmd.exe looks in the current folder first, and %TEMP% is a place anything can write to.
+    SetOutPath "$SYSDIR"
+    ExecShell "" "$SYSDIR\cmd.exe" '/d /c for /l %i in (1,1,30) do ("$SYSDIR\ping.exe" -n 2 127.0.0.1 >nul & del /f /q "$INSTDIR\uninstall.exe" 2>nul & if not exist "$INSTDIR\uninstall.exe" (rmdir "$INSTDIR" 2>nul & exit))' SW_HIDE
   ${EndIf}
 
   ; Auto close if passive mode or updating
@@ -786,10 +801,17 @@ Function NormaliseInstDir
     ${EndIf}
 FunctionEnd
 
-; WREN: the directory page's Next button stays disabled for a drive root.
+; WREN: the directory page's Next button stays disabled for a drive root, and for a folder
+; name with `;` or `%` in it (see Section Install).
 Function .onVerifyInstDir
   StrLen $R0 $INSTDIR
   ${If} $R0 <= 3
+    Abort
+  ${EndIf}
+  ${StrLoc} $R1 $INSTDIR ";" ">"
+  ${StrLoc} $R2 $INSTDIR "%" ">"
+  ${If} $R1 != ""
+  ${OrIf} $R2 != ""
     Abort
   ${EndIf}
 FunctionEnd

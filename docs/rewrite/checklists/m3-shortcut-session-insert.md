@@ -1,7 +1,11 @@
 # Checking the dictation key and pasting into apps (milestone 3)
 
-**Status:** not run yet. Put off on 30 November 2026. It must be done during the final
-release work (milestone 8), together with the milestone 2 checklist.
+**Status:** step 3 (the computer's own Notepad test) was run in milestone 8. It found four
+faults, which are fixed, and passed 20 runs of 20 afterwards; a last clean run of the
+extended test is still owed (see "What milestone 8 found"). The checks that need a person
+are not run yet. They are part of the release checklist
+(`m8-release.md`, line A4). Since milestone 5 the installed Wren does everything the test
+program below does, and the checks can be done with it instead.
 
 ## In short
 
@@ -244,7 +248,7 @@ Ctrl+V.
 
 | Check | Result (Pass / Fail / Skipped) | Notes |
 | --- | --- | --- |
-| Step 3. Computer's Notepad test | | |
+| Step 3. Computer's Notepad test | Run again on an idle PC | 20 runs of 20 after four fixes (before them it failed about every second run). After three more assertions were added, 28 of 35, with the PC in use by then. Run it 20 times with nothing else running and nobody at the PC. See "What milestone 8 found" below. |
 | 1. Hold to dictate in Notepad | | |
 | 2. Hands-free, key and silence | | |
 | 3. Quick tap and Esc | | |
@@ -281,3 +285,40 @@ For reference; you don't need to repeat these.
 - The test program loaded the speech model, installed the key, and closed cleanly.
 - Not checked, because it needs a person or would type into whatever app was in front:
   speaking, real keys, every app above, the clipboard contents, AltGr and clipboard history.
+
+## What milestone 8 found (30 November 2026)
+
+Step 3 was run with nobody at the PC, against Windows 11's Notepad. It failed about every
+second run, for four separate reasons. All four were faults in Wren, not in the test, and
+all are fixed; the test then passed 20 runs of 20.
+
+After that the test was extended (it now also checks that dictated text is marked to stay
+out of clipboard history, and that something another program copies in the meantime is left
+alone). The extended test passed 13 of 15 and 15 of 20 runs, but by then someone was using
+the PC and a game was running. Two of the seven failures were clearly that (the focused
+window held someone's own text; a paste was refused because the cursor had moved). In the
+other five a paste did not arrive: once the first, four times the second of two pastes made
+within a second. That may be the busy PC or the person, or it may be a fifth fault: a paste
+still being lost when the clipboard has changed twice in quick succession. **Run step 3
+twenty times on an idle PC** (a loop is in the release checklist, A4). If a paste is still
+lost, the next step is for Wren to check, where it can read the field, that the text
+arrived, and to say "Couldn't paste" when it did not instead of "Inserted".
+
+- **Your previous clipboard was never put back.** Wren noted the clipboard's change counter
+  before closing the clipboard; Windows raises the counter again on closing, so Wren always
+  concluded that something else had changed the clipboard and left its own text there.
+  Check 8 below is the one that shows this to a person.
+- **A paste was sometimes lost.** Ctrl+V sent the instant the clipboard changed arrived
+  while other programs were still looking at the clipboard, and Notepad pasted nothing: 7
+  times in 24 with no pause, 0 in 72 with a pause of 40 ms or more. Wren now waits 80 ms.
+- **Now and then an insertion did not start** until it gave up after 10 seconds. The thread
+  that inserts could miss its wake-up. This is also the "hung at an unknown step" noted in
+  milestone 3.
+- **Typed text was garbled.** When the clipboard is locked Wren types instead; sent at full
+  speed, Windows 11's Notepad doubled and dropped letters. Wren now types one character
+  every 30 ms and stops if another window comes to the front.
+
+The test itself also changed: it now uses only a Notepad window it opened itself (on
+Windows 11 a new Notepad joins the Notepad you already have open, and the old test could
+have picked your window), empties and closes that window afterwards, and no longer leaves a
+Notepad launcher behind (which is what made the run look frozen).

@@ -127,7 +127,10 @@ pub struct Heard {
 }
 
 /// Requests from the app, the tray, the indicator or the CLI.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// `Debug` is written by hand: it prints the length of dictated text, never the text, so a
+/// command can be logged (the log never holds dictated text; see `wren_core::logging`).
+#[derive(Clone, PartialEq, Eq)]
 pub enum Command {
     /// Start a locked session (tray, CLI).
     Start,
@@ -143,10 +146,34 @@ pub enum Command {
     CopyReview(String),
     /// After "Couldn't paste here": paste the kept text where the cursor is now.
     RetryInsert,
+    /// After "Couldn't paste here": put the kept text on the clipboard (offered when Wren
+    /// could not put it there at the time, so the text is never stuck on the indicator).
+    CopyKept,
     /// Paste text chosen in Wren (history, tray) into the last app the person used (R7).
     PasteText(String),
     /// Clear an `Inserted` or `Failed` state.
     Dismiss,
+}
+
+impl std::fmt::Debug for Command {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = |f: &mut std::fmt::Formatter<'_>, name: &str, text: &str| {
+            write!(f, "{name}({} characters)", text.chars().count())
+        };
+        match self {
+            Self::Start => f.write_str("Start"),
+            Self::Stop => f.write_str("Stop"),
+            Self::Toggle => f.write_str("Toggle"),
+            Self::Cancel => f.write_str("Cancel"),
+            Self::SetPaused(paused) => write!(f, "SetPaused({paused})"),
+            Self::ApproveReview(t) => text(f, "ApproveReview", t),
+            Self::CopyReview(t) => text(f, "CopyReview", t),
+            Self::RetryInsert => f.write_str("RetryInsert"),
+            Self::CopyKept => f.write_str("CopyKept"),
+            Self::PasteText(t) => text(f, "PasteText", t),
+            Self::Dismiss => f.write_str("Dismiss"),
+        }
+    }
 }
 
 /// Everything the machine is told.
@@ -223,6 +250,11 @@ pub enum Effect {
         target: Target,
         text: String,
         options: InsertOptions,
+    },
+    /// Put the text on the clipboard, nothing else (answer with `Inserted`).
+    CopyText {
+        session: u64,
+        text: String,
     },
     /// Bring back the last app that was not Wren, then capture and insert there.
     PasteElsewhere {
@@ -599,6 +631,26 @@ impl Machine {
                 if let Phase::Rest(State::Failed(Failure::NotInserted { text, .. })) = &self.phase {
                     let text = text.clone();
                     self.paste_elsewhere(text, fx);
+                }
+            }
+            Command::CopyKept => {
+                if let Phase::Rest(State::Failed(Failure::NotInserted { text, .. })) = &self.phase {
+                    let text = text.clone();
+                    self.session += 1;
+                    fx.push(Effect::CopyText {
+                        session: self.session,
+                        text: text.clone(),
+                    });
+                    // Answered with `Inserted`: "Copied", or the same failure again with the
+                    // text still kept.
+                    self.phase = Phase::Inserting {
+                        session: self.session,
+                        origin: Origin::Paste,
+                        text,
+                        app: String::new(),
+                        config: Arc::clone(&self.config),
+                        target: None,
+                    };
                 }
             }
             Command::PasteText(text) => {

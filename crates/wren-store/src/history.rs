@@ -287,6 +287,11 @@ impl History {
         connection.pragma_update(None, "synchronous", "NORMAL")?;
         // Deleted rows are overwritten, not just unlinked.
         connection.pragma_update(None, "secure_delete", "ON")?;
+        // The file may have been edited by another program: nothing in its schema (a view or
+        // trigger someone added) may call functions with side effects, and the schema itself
+        // cannot be rewritten through this connection.
+        connection.pragma_update(None, "trusted_schema", "OFF")?;
+        connection.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
         if version == 0 {
             connection.execute_batch(
                 "BEGIN;
@@ -681,7 +686,27 @@ impl History {
         run(&mut self.connection).map_err(|error| self.failed(error))?;
         self.cipher = cipher;
         self.settle();
+        if target {
+            // Rewriting the rows leaves their old, readable text in free pages until they
+            // are reused; rebuild the file so none of it is left on disk.
+            self.connection
+                .execute_batch("VACUUM")
+                .map_err(|error| self.failed(error))?;
+            self.settle();
+        }
         Ok(())
+    }
+
+    /// Whether any entry's text is stored the other way round from `encrypted` (left over
+    /// from a switch that did not finish).
+    pub fn has_text_stored_as(&self, encrypted: bool) -> Result<bool, WrenError> {
+        self.connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM entries WHERE encrypted = ?1)",
+                [encrypted],
+                |row| row.get(0),
+            )
+            .map_err(|error| self.failed(error))
     }
 }
 
@@ -1152,8 +1177,6 @@ mod tests {
         history
             .add(&entry("zebracrossing three", "Notes", 3))
             .expect("add");
-        history.connection.execute_batch("VACUUM").expect("vacuum");
-        history.settle();
         assert!(
             !contains_plain(dir.path()),
             "plain text left after switching encryption on"
