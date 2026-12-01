@@ -322,6 +322,3 @@ The test itself also changed: it now uses only a Notepad window it opened itself
 Windows 11 a new Notepad joins the Notepad you already have open, and the old test could
 have picked your window), empties and closes that window afterwards, and no longer leaves a
 Notepad launcher behind (which is what made the run look frozen).
-
-One window titled "Wren check ..." from the milestone 3 run may still be open in Notepad.
-It can be closed without saving.
