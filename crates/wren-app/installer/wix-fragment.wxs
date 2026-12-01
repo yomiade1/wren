@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Added to Tauri's MSI (tauri.conf.json: bundle.windows.wix.fragmentPaths, componentRefs).
+  The MSI installs for everyone on the PC (Program Files), for administrators to deploy.
+
+  - <install>\bin (only wren-cli.exe) goes on the system PATH. Windows Installer edits the
+    PATH itself and puts it back on uninstall; other entries are left as they are.
+  - On uninstall (not on an upgrade), wren.exe's "installer uninstall" step runs as the person
+    uninstalling, before any file is removed: it removes "Transcribe with Wren" and start with
+    Windows where they point at this copy (crates/wren-app/src/install.rs). Other people's
+    entries on the same PC point at a wren.exe that is gone; Wren cannot reach their
+    registry. Their user data is never touched.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="WrenCliOnPath" Guid="5E0B6C8A-3F0E-4F55-9C77-0F1C2B9B7A41" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\Wren\Installer" Name="CliOnPath" Type="integer" Value="1" KeyPath="yes" />
+        <Environment Id="WrenCliPathEntry" Name="PATH" Value="[INSTALLDIR]bin" Permanent="no" Part="last" Action="set" System="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <CustomAction Id="WrenUserCleanup" FileKey="Path" ExeCommand="--installer uninstall" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="WrenUserCleanup" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

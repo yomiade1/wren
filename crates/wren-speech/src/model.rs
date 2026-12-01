@@ -267,8 +267,9 @@ pub fn verify(
 }
 
 /// Where models are looked for, in order: `models` beside the running program (the bundled
-/// model, installed beside `wren.exe` and `wren-cli.exe`), `models` in the data folder
-/// (downloads), and in development builds the repository's `.deps\models`.
+/// model, installed beside `wren.exe`), `models` one folder up when the program is in a
+/// folder named `bin` (the installed `wren-cli.exe`, which sits in `<install>\bin`), `models`
+/// in the data folder (downloads), and in development builds the repository's `.deps\models`.
 pub fn search_roots(data_root: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = std::env::current_exe()
@@ -276,6 +277,14 @@ pub fn search_roots(data_root: &Path) -> Vec<PathBuf> {
         .and_then(|e| e.parent().map(PathBuf::from))
     {
         dirs.push(dir.join("models"));
+        if dir
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("bin"))
+        {
+            if let Some(install) = dir.parent() {
+                dirs.push(install.join("models"));
+            }
+        }
     }
     dirs.push(data_root.join("models"));
     if cfg!(debug_assertions) {

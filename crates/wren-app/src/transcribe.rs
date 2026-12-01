@@ -58,6 +58,14 @@ pub struct Jobs {
 }
 
 impl Jobs {
+    /// Whether a file is being transcribed now.
+    pub fn busy(&self) -> bool {
+        self.running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
+    }
+
     /// Starts transcribing `path`; events go to `window` as `transcribe:event`.
     pub fn start(&self, app: &Arc<App>, window: String, path: PathBuf) -> Result<u64, String> {
         let engine = app.shared_engine().ok_or_else(|| {

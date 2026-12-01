@@ -15,6 +15,8 @@
 //! - `--hud-demo`: walks the indicator through every state and exits; used by
 //!   `docs/rewrite/checklists/m4-indicator-check.ps1`.
 //! - `--hud-echo`: print what the indicator does on stdout (implied by `--hud-demo`).
+//! - `--installer installed | uninstall [--delete-data]`: steps the installers run (PATH,
+//!   Explorer verb, start with Windows, data folder); see `src/install.rs`. Must come first.
 
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -27,6 +29,7 @@ mod explorer;
 mod flyout_place;
 mod health;
 mod indicator;
+mod install;
 mod ipc;
 mod mic;
 mod smoke;
@@ -35,6 +38,7 @@ mod state;
 mod transcribe;
 mod tray;
 mod tray_icon;
+mod updates;
 mod vocab_io;
 
 use std::path::PathBuf;
@@ -129,7 +133,12 @@ fn load_settings(data: &DataDir) -> (Config, Vec<LoadNotice>) {
 }
 
 fn run() -> Result<u8, WrenError> {
-    let (data_override, rest) = split_data_dir_arg(std::env::args_os().skip(1))?;
+    // The installers' steps run before anything else: no log, no pipe, no window.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(code) = install::run_if_asked(&args) {
+        return Ok(code);
+    }
+    let (data_override, rest) = split_data_dir_arg(args)?;
     let flags = flags(&rest)?;
     let data = DataDir::resolve(data_override.as_deref())?;
 
@@ -190,6 +199,8 @@ fn run() -> Result<u8, WrenError> {
     let background = flags.background;
     let transcribe = flags.transcribe.clone();
     let app = tauri::Builder::default()
+        // Used only from Rust (src/updates.rs); no window is given the plugin's own commands.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(indicator::DebugMenu(flags.debug_indicator))
         .manage(mic::Monitor::default())
         .manage(mic::Practice::default())
@@ -207,6 +218,9 @@ fn run() -> Result<u8, WrenError> {
             commands::get_health,
             commands::get_notices,
             commands::notice_action,
+            commands::update_state,
+            commands::update_check,
+            commands::update_install,
             commands::get_suggestions,
             commands::suggestion_accept,
             commands::suggestion_dismiss,
@@ -272,9 +286,14 @@ fn run() -> Result<u8, WrenError> {
             );
             state.open_store();
             app.manage(Arc::clone(&state));
+            app.manage(updates::Updates::new(handle));
+            if smoke.is_none() {
+                updates::start_daily_check(Arc::clone(&state));
+            }
             state::lock(&state.integration).pipe = Some(pipe_state.clone());
             let _ = ready.set(Arc::clone(&state));
             register_explorer(&state, usual_data_folder && smoke.is_none());
+            note_cli_on_path(&state);
             // The window is made here, after the state its page asks for (tauri.conf.json
             // has `"create": false`), so the page never calls a command too early.
             if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
@@ -416,6 +435,27 @@ fn register_explorer(state: &Arc<state::App>, usual_data_folder: bool) {
         state::lock(&state.integration).explorer = explorer;
         state.changed("health");
     });
+}
+
+/// For the health check: whether the per-user installer's `bin` folder (`wren-cli.exe`) is
+/// still on the PATH. Not checked for the MSI (system PATH) or a development build.
+fn note_cli_on_path(state: &Arc<state::App>) {
+    if updates::installed_by() != updates::InstalledBy::PerUserInstaller {
+        return;
+    }
+    let Some(install_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(PathBuf::from))
+    else {
+        return;
+    };
+    let on_path = install::bin_on_user_path(&install_dir).unwrap_or_else(|reason| {
+        tracing::warn!(%reason, "could not read the PATH");
+        true
+    });
+    let bin = install::bin_dir(&install_dir).display().to_string();
+    tracing::info!(%bin, on_path, "wren-cli on the PATH");
+    state::lock(&state.integration).cli_on_path = Some((bin, on_path));
 }
 
 #[cfg(test)]

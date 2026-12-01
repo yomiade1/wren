@@ -103,6 +103,10 @@ pub struct General {
     pub theme: Theme,
     /// First-run setup has been finished.
     pub setup_completed: bool,
+    /// Ask GitHub once a day whether a newer Wren is out. Off by default: Wren makes no
+    /// network request unless the person asks for one (Settings › Check for updates) or turns
+    /// this on. A policy value can turn update checks off altogether (wren-app `updates.rs`).
+    pub check_for_updates: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

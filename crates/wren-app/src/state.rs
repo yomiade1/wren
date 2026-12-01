@@ -360,6 +360,16 @@ impl App {
         lock(&self.notices).clone()
     }
 
+    /// Shows `notice`, replacing an earlier one with the same id.
+    pub fn add_notice(&self, notice: Notice) {
+        {
+            let mut notices = lock(&self.notices);
+            notices.retain(|n| n.id != notice.id);
+            notices.push(notice);
+        }
+        self.changed("notices");
+    }
+
     pub fn dismiss_notice(&self, id: &str) {
         lock(&self.notices).retain(|n| n.id != id);
         self.changed("notices");

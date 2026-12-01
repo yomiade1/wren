@@ -210,14 +210,87 @@ pub async fn get_notices(app: Shared<'_>) -> Res<Vec<crate::state::Notice>> {
 }
 
 #[tauri::command]
-pub async fn notice_action(app: Shared<'_>, id: String, action: String) -> Res<()> {
+pub async fn notice_action(
+    app: Shared<'_>,
+    handle: AppHandle,
+    updates: State<'_, crate::updates::Updates>,
+    id: String,
+    action: String,
+) -> Res<()> {
     match action.as_str() {
         "restore_backup" => app.restore_backup(),
+        "update_install" => {
+            app.dismiss_notice(&id);
+            install_update(&app, &handle, &updates).await
+        }
         _ => {
             app.dismiss_notice(&id);
             Ok(())
         }
     }
+}
+
+// --- Updates (D4, src/updates.rs) -----------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct UpdateView {
+    current: &'static str,
+    #[serde(flatten)]
+    state: crate::updates::UpdateState,
+}
+
+#[tauri::command]
+pub async fn update_state(updates: State<'_, crate::updates::Updates>) -> Res<UpdateView> {
+    Ok(UpdateView {
+        current: wren_core::VERSION,
+        state: updates.state(),
+    })
+}
+
+#[tauri::command]
+pub async fn update_check(
+    handle: AppHandle,
+    updates: State<'_, crate::updates::Updates>,
+) -> Res<UpdateView> {
+    let state = updates.check(&handle).await;
+    Ok(UpdateView {
+        current: wren_core::VERSION,
+        state,
+    })
+}
+
+#[tauri::command]
+pub async fn update_install(
+    app: Shared<'_>,
+    handle: AppHandle,
+    updates: State<'_, crate::updates::Updates>,
+) -> Res<()> {
+    install_update(&app, &handle, &updates).await
+}
+
+/// Installing closes Wren, so not in the middle of a dictation or a file transcription.
+async fn install_update(
+    app: &App,
+    handle: &AppHandle,
+    updates: &crate::updates::Updates,
+) -> Res<()> {
+    use wren_session::State as S;
+    let dictating = app.status().is_some_and(|s| {
+        matches!(
+            s.state,
+            S::Listening { .. } | S::Transcribing | S::Review { .. } | S::Inserting
+        )
+    });
+    if dictating {
+        return Err("Wren is dictating. Install the update when it has finished.".to_owned());
+    }
+    if app.jobs.busy() {
+        return Err(
+            "Wren is transcribing a file. Install the update when it has finished, or cancel it."
+                .to_owned(),
+        );
+    }
+    updates.install(handle).await
 }
 
 #[tauri::command]

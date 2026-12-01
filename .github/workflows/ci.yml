@@ -15,7 +15,7 @@ jobs:
   windows:
     name: Windows (full workspace and app build)
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -40,6 +40,13 @@ jobs:
         run: |
           Remove-Item -Recurse -Force target/sherpa-onnx-prebuilt -ErrorAction SilentlyContinue
           cargo clean -p sherpa-onnx-sys
+      - name: Tauri's installer tools (NSIS, WiX, plugins)
+        # Downloaded by the Tauri CLI on first use and checked against its own pinned hashes
+        # every time; caching them avoids a fresh download (and its flakes) on every run.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/AppData/Local/tauri
+          key: tauri-tools-${{ hashFiles('ui/package-lock.json') }}
       - name: Install UI dependencies
         run: npm ci --prefix ui
       - name: Build UI
@@ -53,8 +60,25 @@ jobs:
         env:
           WREN_REQUIRE_MODEL: "1"
         run: cargo test --workspace --all-features --locked
-      - name: Tauri build (NSIS)
-        run: npm --prefix ui run tauri -- build --bundles nsis --ci
+      - name: Test signing certificate
+        # A throwaway self-signed certificate, trusted on this runner only, so the signing path
+        # (scripts/sign.ps1 via the bundler) runs and is verified on every build. Releases sign
+        # with the owner's certificate instead (.github/workflows/release.yml).
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Wren CI test signing' -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+          $cer = Join-Path $env:RUNNER_TEMP 'wren-ci.cer'
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          "WREN_SIGN_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+      - name: Build installers (NSIS and MSI, signed)
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -RequireSigning
+      - name: Older installer for the upgrade test
+        # The same binaries packaged as version 0.0.1, to upgrade from.
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -BundleOnly -Bundles nsis -VersionOverride 0.0.1
       - name: UI smoke test
         # Starts the release wren.exe with a fresh data folder; the pages walk first-run setup
         # and every page at the default and minimum window size and report (src/smoke.rs).
@@ -76,6 +100,28 @@ jobs:
           $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($exe))
           if (-not $text.Contains('PerMonitorV2</dpiAwareness>')) { throw 'PerMonitorV2 manifest missing' }
           "wren.exe ${expected}: version resource and manifest OK"
+      - name: Install, upgrade and uninstall (disposable runner profile)
+        # scripts/test-installer.ps1: S1, S2, S6, I1 to I3 and the MSI. The runner's profile is
+        # thrown away after the job, which is what the test needs.
+        shell: pwsh
+        run: |
+          $version = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'wren-app').version
+          ./scripts/test-installer.ps1 -Version $version `
+            -Installer (Get-Item "target/release/bundle/nsis/*_${version}_x64-setup.exe").FullName `
+            -OldInstaller (Get-Item 'target/release/bundle/nsis/*_0.0.1_x64-setup.exe').FullName `
+            -Msi (Get-Item "target/release/bundle/msi/*_${version}_x64_*.msi").FullName `
+            -SpeechWav .deps/models/parakeet-tdt-110m-en/test_wavs/0.wav `
+            -ExpectSigned
+      - name: Keep the installers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wren-installers
+          retention-days: 14
+          path: |
+            target/release/bundle/nsis/*_x64-setup.exe
+            !target/release/bundle/nsis/*_0.0.1_x64-setup.exe
+            target/release/bundle/msi/*.msi
+            target/release/bundle/SHA256SUMS.txt
 
   linux:
     name: Linux (platform-neutral crates)

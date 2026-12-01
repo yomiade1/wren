@@ -1,0 +1,139 @@
+name: Release
+# Pushing a tag `v<version>` (the workspace version in Cargo.toml) builds both installers,
+# signs them with the owner's certificate, signs the update with the updater key, tests
+# install and uninstall on the runner, and creates a draft GitHub release with the
+# installers, their update signature, latest.json and SHA256SUMS.txt. Publishing the draft
+# (not as a pre-release) is what makes it "latest", and so what installed copies update to.
+#
+# Run by hand (workflow_dispatch) it does the same without a release and without requiring
+# the certificate, and keeps the files as a workflow artifact.
+#
+# Secrets (docs/rewrite/decisions/release.md):
+#   WREN_SIGN_PFX_BASE64, WREN_SIGN_PFX_PASSWORD   code-signing certificate (.pfx, base64)
+#   or the variable WREN_SIGN_COMMAND (+ any secrets it needs) for a certificate in a cloud HSM
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD   updater key (minisign)
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  CARGO_TERM_COLOR: always
+  # Tried in order, twice each (scripts/sign.ps1).
+  WREN_SIGN_TIMESTAMP_URLS: http://timestamp.digicert.com http://timestamp.sectigo.com http://timestamp.globalsign.com/tsa/r6advanced1
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $version = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'wren-app').version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "tag $env:GITHUB_REF_NAME does not match the workspace version $version (Cargo.toml)"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Fetch speech engine and bundled model (SHA-256 pinned)
+        shell: pwsh
+        run: ./scripts/fetch-deps.ps1
+      - name: Tauri's installer tools (NSIS, WiX, plugins)
+        # Downloaded by the Tauri CLI on first use and checked against its own pinned hashes
+        # every time; caching them avoids a fresh download (and its flakes) on every run.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/AppData/Local/tauri
+          key: tauri-tools-${{ hashFiles('ui/package-lock.json') }}
+      - name: Install UI dependencies
+        run: npm ci --prefix ui
+      - name: Code-signing certificate
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.WREN_SIGN_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WREN_SIGN_PFX_PASSWORD }}
+          SIGN_COMMAND: ${{ vars.WREN_SIGN_COMMAND }}
+        run: |
+          if ($env:SIGN_COMMAND) {
+            "WREN_SIGN_COMMAND=$env:SIGN_COMMAND" >> $env:GITHUB_ENV
+          } elseif ($env:PFX) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'wren-sign.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX))
+            $password = ConvertTo-SecureString -String $env:PFX_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+            Remove-Item $pfx
+            "WREN_SIGN_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
+            throw 'No code-signing certificate: set WREN_SIGN_PFX_BASE64 and WREN_SIGN_PFX_PASSWORD, or WREN_SIGN_COMMAND'
+          } else {
+            'No certificate: this run builds unsigned installers.'
+          }
+      - name: Build installers
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $sign = @{}
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $sign.RequireSigning = $true }
+          if ($env:TAURI_SIGNING_PRIVATE_KEY) { $sign.UpdaterArtifacts = $true }
+          elseif ($env:GITHUB_REF_TYPE -eq 'tag') { throw 'No updater key: set TAURI_SIGNING_PRIVATE_KEY' }
+          ./scripts/build-installer.ps1 @sign
+      - name: Install and uninstall (disposable runner profile)
+        shell: pwsh
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          $signed = @{}
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $signed.ExpectSigned = $true }
+          ./scripts/test-installer.ps1 -Version $v @signed `
+            -Installer (Get-Item "target/release/bundle/nsis/*_${v}_x64-setup.exe").FullName `
+            -Msi (Get-Item "target/release/bundle/msi/*_${v}_x64_*.msi").FullName `
+            -SpeechWav .deps/models/parakeet-tdt-110m-en/test_wavs/0.wav
+      - name: Update manifest
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          ./scripts/write-update-manifest.ps1 -Version $v `
+            -BaseUrl "https://github.com/${{ github.repository }}/releases/download/v$v" `
+            -Notes "Wren $v. Release notes: https://github.com/${{ github.repository }}/releases/tag/v$v"
+      - name: Draft release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          $files = @(
+            (Get-Item "target/release/bundle/nsis/*_${v}_x64-setup.exe").FullName
+            (Get-Item "target/release/bundle/nsis/*_${v}_x64-setup.exe.sig").FullName
+            (Get-Item "target/release/bundle/msi/*_${v}_x64_*.msi").FullName
+            'target/release/bundle/latest.json'
+            'target/release/bundle/SHA256SUMS.txt'
+          )
+          gh release create "v$v" --draft --verify-tag --title "Wren $v" --generate-notes @files
+      - name: Keep the files
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wren-release-build
+          retention-days: 14
+          path: |
+            target/release/bundle/nsis/*_x64-setup.exe*
+            target/release/bundle/msi/*.msi*
+            target/release/bundle/SHA256SUMS.txt
