@@ -23,7 +23,7 @@ Where this record says "on this PC" it means the owner's PC: Windows 11 build 26
 | The same lint for the Linux target, on the crates that can be built for it from this PC (`wren-core`, `-formatter`, `-audio`, `-input`, `-insert`, `-ipc`) | Clean. The others need a Linux C compiler (SQLite); CI's Linux job builds and tests them. |
 | `scripts/measure-performance.ps1` | Section 3. |
 | `scripts/soak.ps1` | Section 4. |
-| CI on GitHub | Last green run on `main` before this work: 46542900374 (Windows: lints, tests, signed installers with a test certificate, install/upgrade/uninstall on the runner, UI smoke; Linux: the platform-neutral crates). Milestone 5's branch was green too (46459605304). **CI has not run on the milestone 8 changes**: the branch is not pushed. |
+| CI on GitHub | Last green run on `main` before this work: 46542900374 (Windows: lints, tests, signed installers with a test certificate, install/upgrade/uninstall on the runner, UI smoke; Linux: the platform-neutral crates). Milestone 5's branch was green too (46459605304). Milestone 8's branch (PR #11) was green: run 46578740177 (Windows: lints, 441 tests, the UI smoke test, and the installer test with 91 checks including the refused folder names; Linux: the platform-neutral crates). |
 
 ## 2. What milestone 8 found and fixed
 
@@ -169,7 +169,7 @@ Of the 52 rows above, 28 are closed, 20 are closed with a person's confirmation 
 ## 7. Not established
 
 - **Whether a paste can still be lost.** With the 80 ms pause, 72 single pastes into Notepad on an idle PC all arrived. Later, with a game running and someone using the PC, five pastes in 35 runs of the Notepad test did not arrive, four of them the second of two pastes made within a second of each other. When this happens the indicator says "Inserted", nothing arrives, and a second later the dictated text is no longer on the clipboard (it is in History if history is on). The cause is not known: it needs the 20-run check on an idle PC (release checklist A4), and then the same under load. If it is real, the fix to consider is for Wren to confirm the text arrived wherever it can read the field, and to report "Couldn't paste" and keep the clipboard when it did not.
-- The scripted desktop checks on the final build: the own-window key check (changed since its last run), the indicator check, the UI smoke test, and the soak script (never run). Release checklist A0 and D.
+- The scripted desktop checks on the final build: the own-window key check (changed since its last run), the indicator check, and the soak script (never run). The UI smoke test passed on the final build in CI but was not re-run on this PC. Release checklist A0 and D.
 - Anything spoken or heard: recognition of a real voice, live captions, the start and stop sounds, Narrator.
 - How anything looks: scaling above 100%, a second monitor at another scale, high contrast, reduced motion, the setup wizard, the tray icon.
 - Real hardware events: unplugging a microphone, Bluetooth, the full 10-minute recording.
@@ -177,7 +177,7 @@ Of the 52 rows above, 28 are closed, 20 are closed with a person's confirmation 
 - Windows 10. Everything above ran on Windows 11.
 - A second Windows account or a second sign-in session against the pipe; a low-integrity client.
 - A publicly trusted code-signing certificate, SmartScreen, and an update taken from a GitHub release.
-- The installer changes of milestone 8 installed on a PC (they are built into installers here; CI's installer test has not run on them).
+- The installer changes of milestone 8 installed on a person's PC, or on one without WebView2 (CI's installer test installed them on the runner and passed, run 46578740177; the runner already has WebView2).
 - The release workflow since it was changed.
 - Eight hours of use, and speed on a slow PC.
 - The time from letting go of the key to text with a real voice.
